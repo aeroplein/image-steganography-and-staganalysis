@@ -1,6 +1,7 @@
 streamlit==1.55.0
 numpy==2.4.3
 scipy==1.17.1
+numba==0.64.0
 opencv-python
 matplotlib
 seaborn
