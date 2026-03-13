@@ -1,0 +1,61 @@
+import os
+import cv2
+import numpy as np
+
+class ImageProcessor:
+    """
+    A class for essential image processing tasks in a steganography 
+    and steganalysis workflow using OpenCV and NumPy.
+    """
+
+    def read_image(self, filepath):
+        """
+        Reads an image from the specified filepath, converts it from BGR to RGB,
+        and returns it as a NumPy matrix.
+
+        Args:
+            filepath (str): The path to the image file.
+
+        Returns:
+            np.ndarray: The image represented as an RGB NumPy array.
+
+        Raises:
+            FileNotFoundError: If the specified file does not exist.
+            ValueError: If the image cannot be read or decoded by OpenCV.
+        """
+        if not os.path.exists(filepath):
+            raise FileNotFoundError(f"The file at {filepath} does not exist.")
+        
+        # Reads the image using NumPy and OpenCV
+        image_data = np.fromfile(filepath, dtype=np.uint8)
+        image_bgr = cv2.imdecode(image_data, cv2.IMREAD_COLOR)
+        
+        if image_bgr is None:
+            raise ValueError(f"Failed to read the image at {filepath}. It might be corrupted or in an unsupported format.")
+            
+        # Convert BGR to RGB
+        image_rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
+        
+        return image_rgb
+
+    def to_grayscale(self, image_matrix):
+        """
+        Converts an RGB image matrix to grayscale.
+
+        Args:
+            image_matrix (np.ndarray): The image matrix to convert.
+
+        Returns:
+            np.ndarray: The grayscale image matrix.
+            
+        Raises:
+            ValueError: If the input has an unsupported shape.
+        """
+        # Check if the input is a 3-channel RGB image using shape and len checks
+        if len(image_matrix.shape) == 3 and image_matrix.shape[2] == 3:
+            return cv2.cvtColor(image_matrix, cv2.COLOR_RGB2GRAY)
+        # If the image has exactly 2 dimensions, it is already grayscale
+        elif len(image_matrix.shape) == 2:
+            return image_matrix
+        else:
+            raise ValueError("Unsupported image shape. Expected a 3-channel RGB image or a 2D grayscale image.")
