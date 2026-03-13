@@ -4,8 +4,8 @@ from PIL import Image
 from stepic import encode
 
 # FOLDER PATHS 
-temiz_klasor = "Clean_Images"
-stego_klasor = "Stego_Images"
+temiz_klasor = "dataset/Clean_Images"
+stego_klasor = "dataset/Stego_Images"
 
 # If stego folder doesn't exist create it, if exists clean it (for a fresh start)
 if not os.path.exists(stego_klasor):
