@@ -3,7 +3,7 @@ import random
 from PIL import Image
 from stepic import encode
 
-# FOLDER PATHS (Adjust these according to your folder names)
+# FOLDER PATHS 
 temiz_klasor = "Clean_Images"
 stego_klasor = "Stego_Images"
 
