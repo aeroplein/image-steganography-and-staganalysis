@@ -3,7 +3,7 @@ from PIL import Image
 from stepic import decode
 
 # Folder to check
-stego_klasor = "Stego_Images"
+stego_klasor = "dataset/Stego_Images"
 
 print(f"Reading hidden messages in '{stego_klasor}'...\n")
 
@@ -21,11 +21,13 @@ for dosya in os.listdir(stego_klasor):
             with Image.open(tam_yol) as img:
                 # Decode message
                 gizli_mesaj = decode(img)
+                if gizli_mesaj:
+                    msg_length=len(gizli_mesaj)
+                    print(f"{dosya}: YES, hidden data found. Payload size {msg_length} bytes.")
+                else:
+                    print(f"{dosya}: NO hidden data found.")
                 
-                print(f"File: {dosya}")
-                print(f"Found Message: {gizli_mesaj}")
-                print("-" * 40)
-                count += 1
+                count+=1
                 
         except Exception as e:
             print(f"Error ({dosya}): {e}")

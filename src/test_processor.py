@@ -7,6 +7,7 @@ def test_image_processor():
     processor = ImageProcessor()
     test_image_path = r"C:\Users\musta\OneDrive\Masaüstü\Image Processing Proje\image-staganalysis\dataset\Clean_Images\misc\4.2.03.tiff" # Clean images dosyasından herhangi bi görselin file pathini koyabiliriz
 
+    """Burayı değişelim relative file path koyalım absolute olmasın proje dosyasındaki root klasörden yola çıkarak olsun."""
     print("--- Starting Tests ---\n")
 
     # 1-  Normal Read & Type Validation

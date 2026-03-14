@@ -2,6 +2,8 @@ import os
 import random
 from PIL import Image
 from stepic import encode
+import string
+import random
 
 # FOLDER PATHS 
 temiz_klasor = "dataset/Clean_Images"
@@ -16,13 +18,19 @@ else:
         if os.path.isfile(dosya_yolu):
             os.remove(dosya_yolu)
 
-# MESSAGES TO EMBED
-mesajlar = [
-    b"Hello", # Kısa
-    b"This is a secret message created by Baver for testing purposes.", # Orta
-    b"This image is part of a dataset created for a steganography and steganalysis project. It contains hidden data embedded using the LSB technique to test the detection capabilities of various image processing algorithms." # Uzun
-]
+def generate_payload(size_in_kb):
+    """Generated a random text payload of the given size in KB."""
+    num_chars=int(size_in_kb*1024)
+    random_text=''.join(random.choices(string.ascii_letters+string.digits+" ", k=num_chars))
+    return random_text.encode('utf-8')
 
+
+messages=[
+    generate_payload(5), #5kb
+    generate_payload(30), #30kb
+    generate_payload(80) #80kb
+]
+print(f"Payloads generated. Sizes: {[len(m) for m in messages]} bytes.")
 print("Embedding process started...")
 
 # Scan files in clean folder
@@ -37,7 +45,7 @@ random.shuffle(dosyalar)
 
 # Process first 20 (or however many you want)
 count = 0
-for tam_yol in dosyalar[:20]:
+for tam_yol in dosyalar[:50]:
     dosya_adi = os.path.basename(tam_yol) # Get name before try block for error reporting
     
     try:
@@ -47,9 +55,9 @@ for tam_yol in dosyalar[:20]:
             img = img.convert('RGB')
             
             # Which message to embed? (Cycles through messages)
-            msg_index = count % len(mesajlar)
-            mesaj = mesajlar[msg_index]
-            mesaj_tipi = ["short", "medium", "long"][msg_index]
+            msg_index = count % len(messages)
+            mesaj = messages[msg_index]
+            mesaj_tipi = ["low density-5kb", "medium density-30kb", "high density-80kb"][msg_index]
             
             # EMBED DATA (LSB Method)
             stego_img = encode(img, mesaj)
