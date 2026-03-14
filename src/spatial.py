@@ -1,5 +1,5 @@
 import numpy as np
-from scipy.stats import chisquare
+from scipy.stats import chi2
 
 class SpatialAnalyzer:
     """Class for performing Least Significant Bit (LSB) analysis
@@ -18,7 +18,7 @@ class SpatialAnalyzer:
     def calculate_histogram(self, image_matrix):
         """Calculates pixel distributions ranging from 0-255, 
         therefore 256 bins."""
-        hist, _ = np.histogram(image_matrix.ravel(), minlength=256)
+        hist = np.bincount(image_matrix.ravel(), minlength=256)
         return hist
     
     def detect_lsb_anomalies(self, histogram_data):
@@ -38,10 +38,27 @@ class SpatialAnalyzer:
             odd_observed = histogram_data[2*i+1]
             pair_total=even_observed+odd_observed
 
+            # if this pair of values does not exist in the image, skip
             if pair_total==0:
                 continue
 
             valid_pairs+=1
 
-            # buradan yarın devam edicem atlanan çiftleri saymayacağız ve beklenen frekansa bakacağız.
+            """
+            To find the expected, we get the avg of the total.
+            Because stego image will equalize the frequency of 
+            odd and evens.
+            """
+            expected=pair_total/2.0
+
+            chi_square_stats+=((even_observed-expected)**2)/expected
+            chi_square_stats+=((odd_observed-expected)**2)/expected
+
+        # we are gonna assume it clean if there is not enough data.
+        if valid_pairs < 2:
+            return 1.0
+        
+        degrees_of_freedom = valid_pairs - 1
+        p_value = 1.0 - chi2.cdf(chi_square_stats, degrees_of_freedom)
+        return float(p_value)
 
