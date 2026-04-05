@@ -1,9 +1,9 @@
-streamlit==1.55.0
-numpy==2.4.3
-scipy==1.17.1
-numba==0.64.0
-stepic==0.5.0
+streamlit
+numpy<2.3.0
+scipy
+numba
 opencv-python
+Pillow
+stepic==0.5.0
 matplotlib
 seaborn
-Pillow

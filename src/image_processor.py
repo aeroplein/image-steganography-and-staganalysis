@@ -59,3 +59,22 @@ class ImageProcessor:
             return image_matrix
         else:
             raise ValueError("Unsupported image shape. Expected a 3-channel RGB image or a 2D grayscale image.")
+
+    def compute_texture_map(self, gray_image) -> np.ndarray:
+        """
+            TODO: Doctstring yaz.
+        """
+        if len(gray_image.shape) != 2:
+            raise ValueError("Input must be a 2D grayscale image.")
+        sobel_x= cv2.Sobel(gray_image, cv2.CV_64F, 1, 0, ksize=3)
+        sobel_y = cv2.Sobel(gray_image, cv2.CV_64F, 0, 1, ksize=3)
+
+        magnitude=np.sqrt(sobel_x**2+sobel_y**2)
+        return magnitude.astype(np.float32)
+
+    def generate_texture_mask(self, gray_image, threshold=15.0):
+        """
+        TODO: generate docstring
+        """
+        texture_map= self.compute_texture_map(gray_image)
+        return texture_map>=threshold

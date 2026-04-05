@@ -14,3 +14,12 @@ ENV/
 .DS_Store
 .DS_Store?
 Thumbs.db
+sobel_gradient.md
+implementation_plan.md
+todo.md
+*.md
+
+hugo_sample.py
+detector_hugo.py
+image_processor_hugo.py
+HUGO_EMBEDDER.PY
