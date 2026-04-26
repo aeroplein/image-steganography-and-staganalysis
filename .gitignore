@@ -1,25 +1,27 @@
-# Byte-compiled / optimized / DLL files
+# --- Geçici Test ve Deneme Dosyaları ---
+scratch/
+test_stego.py
+test_stego2.py
+test_stego3.py
+final_test.py
+app_test.py
+hugo_sample.py
+detector_hugo.py
+image_processor_hugo.py
+
+# --- Python & Sistem ---
 __pycache__/
 *.py[cod]
 *$py.class
-
-# Virtual Environments
 .env
 .venv
 env/
 venv/
-ENV/
-
-# OS generated files
 .DS_Store
-.DS_Store?
 Thumbs.db
+
+# --- Dokümantasyon ---
 sobel_gradient.md
 implementation_plan.md
 todo.md
-*.md
-
-hugo_sample.py
-detector_hugo.py
-image_processor_hugo.py
-hugo_sample.py
+*.md

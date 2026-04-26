@@ -72,6 +72,42 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+# ───────────────────────── global helpers ──────────────────────
+def _plot_heatmap(data: np.ndarray, title: str, cmap: str = "inferno", log_scale: bool = False):
+    """Shared helper to plot a heatmap (distortion or texture)."""
+    fig, ax = plt.subplots(figsize=(5, 4))
+    plot_data = np.log10(data + 1e-10) if log_scale else data
+    im = ax.imshow(plot_data, cmap=cmap)
+    ax.set_title(title, fontsize=10, color="#c4b5fd")
+    ax.axis("off")
+    fig.colorbar(im, ax=ax, shrink=0.82)
+    fig.patch.set_facecolor("#1e1e2f")
+    ax.title.set_color("#e0e0e0")
+    return fig
+
+def _plot_distortion(rho: np.ndarray):
+    return _plot_heatmap(rho, "HUGO Distortion Map (log₁₀ ρ)", cmap="inferno", log_scale=True)
+
+def _plot_prob_map(prob: np.ndarray):
+    return _plot_heatmap(prob, "Embedding Probability Map", cmap="magma")
+
+def _plot_diff(clean: np.ndarray, stego: np.ndarray):
+    """Amplified pixel-difference heatmap."""
+    diff = np.abs(clean.astype(np.int16) - stego.astype(np.int16)).astype(np.uint8)
+    fig, ax = plt.subplots(figsize=(5, 4))
+    im = ax.imshow(diff * 50, cmap="hot")  # amplify for visibility
+    ax.set_title("Pixel Difference (×50)", fontsize=10)
+    ax.axis("off")
+    fig.colorbar(im, ax=ax, shrink=0.82)
+    fig.patch.set_facecolor("#1e1e2f")
+    ax.title.set_color("#e0e0e0")
+    return fig
+
+def _verdict_badge(is_stego: bool, label: str):
+    cls = "verdict-stego" if is_stego else "verdict-clean"
+    icon = "🚨 STEGO DETECTED" if is_stego else "✅ CLEAN IMAGE"
+    st.markdown(f'<div class="{cls}">{label}: {icon}</div>', unsafe_allow_html=True)
+
 # ───────────────────────── sidebar nav ─────────────────────────
 st.sidebar.title("🔐 StegoDetector")
 st.sidebar.markdown("---")
@@ -83,7 +119,7 @@ page = st.sidebar.radio(
     index=0,
 )
 st.sidebar.markdown("---")
-threshold = st.sidebar.slider("Şüphe Eşik Değeri (Suspicion Threshold)", min_value=0.0, max_value=1.0, value=0.95, step=0.01)
+threshold = st.sidebar.slider("Suspicion Threshold", min_value=0.0, max_value=1.0, value=0.50, step=0.01, help="Score above this → STEGO. Lower = more sensitive.")
 st.sidebar.markdown("---")
 st.sidebar.caption("Deep Learning – Steganalysis Project")
 
@@ -94,7 +130,7 @@ st.sidebar.caption("Deep Learning – Steganalysis Project")
 if page == "🔍 LSB & DCT Analysis":
     st.title("StegoDetector: LSB and DCT Anomaly Analysis")
 
-    uploaded_file = st.file_uploader("Upload the images to analyze-png or jpg", type=["png", "jpg", "jpeg"], key="lsb_uploader")
+    uploaded_file = st.file_uploader("Upload the images to analyze", type=["png", "jpg", "jpeg", "tiff", "tif"], key="lsb_uploader")
 
     if uploaded_file is not None:
         # görseli ram'e yüklüyoruz böyle
@@ -143,32 +179,40 @@ if page == "🔍 LSB & DCT Analysis":
 
         st.divider()
         st.subheader("Görsel Kanıt Sunumu (Visual Evidence)")
-        col1, col2, col3 = st.columns(3)
+        
+        # Convert to grayscale for visualizations
+        gray_image = image.convert('L')
+        gray_matrix = np.array(gray_image)
+
+        # Helper for LSB heatmap
+        hugo_temp = HugoAnalyzer()
+        texture_map = hugo_temp.compute_distortion_map(gray_matrix)
+
+        col1, col2, col3, col4 = st.columns(4)
 
         with col1:
             st.markdown("**Orijinal Görsel**")
             st.image(image, use_container_width=True)
         
         with col2:
-            st.markdown("**LSB Bit Düzlemi (Bit Plane)**")
-            # LSB 0. bit görüntüleme
-            gray_image = image.convert('L')
-            gray_matrix = np.array(gray_image)
-            lsb_plane = (gray_matrix & 1) * 255
-            st.image(lsb_plane, use_container_width=True, clamp=True)
-            st.caption("Eğer pikseller şifreli veri içeriyorsa rastgele/karıncalı bir desen oluşur.")
+            st.markdown("**Anomali Potansiyel Haritası**", help="Kırmızı bölgeler istatistiksel sapmaya en açık (pürüzsüz) alanları gösterir.")
+            st.pyplot(_plot_heatmap(texture_map, "Risk Heatmap", cmap="inferno", log_scale=True))
 
         with col3:
-            st.markdown("**Renk Dağılımı (Histogram)**")
-            # Histogram Pairs of Values için çizim
-            fig, ax = plt.subplots(figsize=(5, 4))
-            ax.hist(gray_matrix.flatten(), bins=256, range=[0, 256], color='teal', alpha=0.7)
-            ax.set_title("Piksel Değerleri Histogramı")
-            ax.set_xlabel("Piksel Değeri")
-            ax.set_ylabel("Frekans")
-            ax.grid(axis='y', alpha=0.3)
-            st.pyplot(fig)
-            st.caption("LSB steganografisi komşu piksel değerlerinin (ör. 2x ve 2x+1) frekanslarını birbirine yaklaştırır.")
+            st.markdown("**LSB Bit Düzlemi (Bit Plane)**")
+            lsb_plane = (gray_matrix & 1) * 255
+            st.image(lsb_plane, use_container_width=True, clamp=True)
+            st.caption("Rastgele karıncalanma gizli veri işaretidir.")
+
+        with col4:
+            st.markdown("**Histogram Dağılımı**")
+            fig_hist, ax_h = plt.subplots(figsize=(5, 4))
+            ax_h.hist(gray_matrix.flatten(), bins=256, range=[0, 256], color='teal', alpha=0.7)
+            ax_h.set_title("Frekans Analizi", fontsize=10, color="#e0e0e0")
+            fig_hist.patch.set_facecolor("#1e1e2f")
+            ax_h.set_facecolor("#1e1e2f")
+            ax_h.tick_params(colors="#e0e0e0")
+            st.pyplot(fig_hist)
 
 
 # ╔══════════════════════════════════════════════════════════════╗
@@ -212,84 +256,41 @@ elif page == "🕵️ HUGO Steganography":
         return stego, result
 
     def run_full_detection(gray: np.ndarray) -> dict:
-        """Run all three detectors and return a results dict."""
-        # 1. Global chi-square
-        hist = spatial.calculate_histogram(gray)
-        p_global = spatial.detect_lsb_anomalies(hist)
-
-        # 2. Texture-masked chi-square
-        texture_mask = processor.generate_texture_mask(gray, threshold=15.0)
-        texture_coverage = float(texture_mask.sum()) / texture_mask.size
-        texture_pixels = gray[texture_mask]
-        if len(texture_pixels) > 1000:
-            hist_tex = np.bincount(texture_pixels.flatten(), minlength=256)
-            p_texture = spatial.detect_lsb_anomalies(hist_tex)
-        else:
-            p_texture = 0.0
-
-        # 3. HUGO artifact detection (SPAM symmetry)
-        p_hugo = float(hugo.detect_hugo_artifacts(gray))
-
-        # hybrid decision
-        scores = {"Global χ²": p_global, "Texture χ²": p_texture, "HUGO SPAM": p_hugo}
-        dominant = max(scores, key=scores.get)
-        p_final = scores[dominant]
-
+        """Run all detectors and return a results dict."""
+        detector = SteganalysisDetector(suspicion_threshold=0.95)
+        res = detector.run_detection_from_array(gray)
+        
+        scores = res["scores"]
+        p_global = scores["global_lsb"]
+        p_texture = scores["texture_lsb"]
+        p_chunk = scores["chunk_lsb"]
+        p_hugo = scores["hugo_anomaly"]
+        
+        p_final = res["final_suspicion_score_float"]
+        
+        # Determine dominant method
+        score_map = {"Global χ²": p_global, "Texture χ²": p_texture, "Chunk χ²": p_chunk, "HUGO SPAM": p_hugo}
+        dominant = max(score_map, key=score_map.get)
+        
         return {
             "p_global": p_global,
             "p_texture": p_texture,
+            "p_chunk": p_chunk,
             "p_hugo": p_hugo,
             "p_final": p_final,
             "dominant": dominant,
-            "texture_coverage": texture_coverage,
-            "is_stego": p_final > threshold,
+            "texture_coverage": res["metadata"]["texture_coverage"],
+            "is_stego": res["verdict"] == "STEGO_DETECTED",
         }
 
-    def _plot_distortion(rho: np.ndarray):
-        """Return a matplotlib figure of the HUGO distortion map."""
-        fig, ax = plt.subplots(figsize=(5, 4))
-        im = ax.imshow(np.log10(rho + 1e-10), cmap="inferno")
-        ax.set_title("HUGO Distortion Map (log₁₀ ρ)", fontsize=10, color="#c4b5fd")
-        ax.axis("off")
-        fig.colorbar(im, ax=ax, shrink=0.82)
-        fig.patch.set_facecolor("#1e1e2f")
-        ax.title.set_color("#e0e0e0")
-        return fig
 
-    def _plot_prob_map(prob: np.ndarray):
-        """Return a matplotlib figure of the embedding probability map."""
-        fig, ax = plt.subplots(figsize=(5, 4))
-        im = ax.imshow(prob, cmap="magma", vmin=0, vmax=1)
-        ax.set_title("Embedding Probability Map", fontsize=10)
-        ax.axis("off")
-        fig.colorbar(im, ax=ax, shrink=0.82)
-        fig.patch.set_facecolor("#1e1e2f")
-        ax.title.set_color("#e0e0e0")
-        return fig
-
-    def _plot_diff(clean: np.ndarray, stego: np.ndarray):
-        """Amplified pixel-difference heatmap."""
-        diff = np.abs(clean.astype(np.int16) - stego.astype(np.int16)).astype(np.uint8)
-        fig, ax = plt.subplots(figsize=(5, 4))
-        im = ax.imshow(diff * 50, cmap="hot")  # amplify for visibility
-        ax.set_title("Pixel Difference (×50)", fontsize=10)
-        ax.axis("off")
-        fig.colorbar(im, ax=ax, shrink=0.82)
-        fig.patch.set_facecolor("#1e1e2f")
-        ax.title.set_color("#e0e0e0")
-        return fig
-
-    def _verdict_badge(is_stego: bool, label: str):
-        cls = "verdict-stego" if is_stego else "verdict-clean"
-        icon = "🚨 STEGO DETECTED" if is_stego else "✅ CLEAN IMAGE"
-        st.markdown(f'<div class="{cls}">{label}: {icon}</div>', unsafe_allow_html=True)
 
     # ── Step 1: Upload ───────────────────────────────────────────
     st.markdown('<div class="section-header">📤 Step 1 – Upload a Clean Image</div>', unsafe_allow_html=True)
 
     uploaded = st.file_uploader(
-        "Choose a PNG or JPEG image",
-        type=["png", "jpg", "jpeg"],
+        "Choose an image (PNG, JPEG, TIFF)",
+        type=["png", "jpg", "jpeg", "tiff", "tif"],
         key="hugo_uploader",
     )
 
@@ -441,9 +442,9 @@ elif page == "🕵️ HUGO Steganography":
                 # bar chart comparison
                 st.markdown("#### Score Comparison")
                 fig_bar, ax_bar = plt.subplots(figsize=(8, 3.5))
-                labels = ["Global χ²", "Texture χ²", "HUGO SPAM", "Hybrid"]
-                clean_vals = [res_clean["p_global"], res_clean["p_texture"], res_clean["p_hugo"], res_clean["p_final"]]
-                stego_vals = [res_stego["p_global"], res_stego["p_texture"], res_stego["p_hugo"], res_stego["p_final"]]
+                labels = ["Global χ²", "Texture χ²", "Chunk χ²", "HUGO SPAM", "Hybrid"]
+                clean_vals = [res_clean["p_global"], res_clean["p_texture"], res_clean["p_chunk"], res_clean["p_hugo"], res_clean["p_final"]]
+                stego_vals = [res_stego["p_global"], res_stego["p_texture"], res_stego["p_chunk"], res_stego["p_hugo"], res_stego["p_final"]]
 
                 x = np.arange(len(labels))
                 w = 0.35
@@ -478,39 +479,44 @@ elif page == "💬 Message Embedding":
     spatial_analyzer = SpatialAnalyzer()
     img_processor = ImageProcessor()
 
+    import zlib
+
     def _msg_to_bits(msg: str) -> np.ndarray:
-        """Convert a UTF-8 string to a numpy array of bits (0/1)."""
+        """Convert a UTF-8 string into a compressed bit array with a 4-byte length header."""
         raw = msg.encode("utf-8")
-        # prepend 4-byte length header so we can extract later
-        length_bytes = len(raw).to_bytes(4, "big")
-        data = length_bytes + raw
+        compressed = zlib.compress(raw)
+        length_bytes = len(compressed).to_bytes(4, "big")
+        data = length_bytes + compressed
         bits = np.unpackbits(np.frombuffer(data, dtype=np.uint8))
         return bits
 
     def _bits_to_msg(bits: np.ndarray) -> str:
-        """Recover UTF-8 string from a bit array (with 4-byte length header)."""
+        """Recover UTF-8 string from a compressed bit array (with 4-byte length header)."""
         byte_arr = np.packbits(bits)
         length = int.from_bytes(byte_arr[:4].tobytes(), "big")
         msg_bytes = byte_arr[4:4 + length].tobytes()
-        return msg_bytes.decode("utf-8", errors="replace")
+        try:
+            decompressed = zlib.decompress(msg_bytes)
+            return decompressed.decode("utf-8", errors="replace")
+        except Exception:
+            return "[Error: Extraction failed – data may be corrupted or not compressed]"
 
-    def embed_lsb_manual(img_array: np.ndarray, msg: str):
-        """Embed message into the LSB of the first channel (R) pixel by pixel.
-        Returns (stego_array, num_bits_embedded)."""
+    def embed_lsb_manual(gray: np.ndarray, msg: str):
+        """Embed message into the LSB of the grayscale image pixel by pixel.
+        Returns (stego_gray, num_bits_embedded)."""
         bits = _msg_to_bits(msg)
-        flat = img_array[:, :, 0].ravel().copy()  # work on R channel
+        flat = gray.ravel().copy()
         if len(bits) > len(flat):
             raise ValueError(
                 f"Message too large! Need {len(bits)} pixels but image only has {len(flat)}.")
         # embed
         flat[:len(bits)] = (flat[:len(bits)] & 0xFE) | bits
-        stego = img_array.copy()
-        stego[:, :, 0] = flat.reshape(img_array.shape[:2])
-        return stego, len(bits)
+        stego_gray = flat.reshape(gray.shape)
+        return stego_gray, len(bits)
 
-    def extract_lsb_manual(img_array: np.ndarray) -> str:
-        """Extract a message from the LSB of the R channel."""
-        flat = img_array[:, :, 0].ravel()
+    def extract_lsb_manual(gray: np.ndarray) -> str:
+        """Extract a message from the LSB of the grayscale image."""
+        flat = gray.ravel()
         # read first 32 bits to get length
         header_bits = flat[:32] & 1
         length = int.from_bytes(np.packbits(header_bits).tobytes(), "big")
@@ -567,30 +573,29 @@ elif page == "💬 Message Embedding":
         all_bits = flat[sorted_idx[:total_bits]] & 1
         return _bits_to_msg(all_bits)
 
-    def _run_detection_simple(gray: np.ndarray) -> dict:
+    def _run_detection_simple(gray: np.ndarray, current_threshold: float) -> dict:
         """Lightweight detection for the embedding page."""
-        hist = spatial_analyzer.calculate_histogram(gray)
-        p_global = spatial_analyzer.detect_lsb_anomalies(hist)
-        p_hugo = float(hugo_analyzer.detect_hugo_artifacts(gray))
-        p_final = max(p_global, p_hugo)
+        detector = SteganalysisDetector(suspicion_threshold=current_threshold)
+        res = detector.run_detection_from_array(gray)
+        scores = res["scores"]
+        
         return {
-            "p_global": p_global,
-            "p_hugo": p_hugo,
-            "p_final": p_final,
-            "is_stego": p_final > threshold,
+            "p_global": scores["global_lsb"],
+            "p_texture": scores["texture_lsb"],
+            "p_chunk": scores["chunk_lsb"],
+            "p_hugo": scores["hugo_anomaly"],
+            "p_final": res["final_suspicion_score_float"],
+            "texture_coverage": res["metadata"].get("texture_coverage", 0.0),
+            "is_stego": res["verdict"] == "STEGO_DETECTED",
         }
 
-    def _verdict_badge_embed(is_stego: bool, label: str):
-        cls = "verdict-stego" if is_stego else "verdict-clean"
-        icon = "🚨 STEGO DETECTED" if is_stego else "✅ CLEAN IMAGE"
-        st.markdown(f'<div class="{cls}">{label}: {icon}</div>', unsafe_allow_html=True)
 
     # ── Step 1: Upload ───────────────────────────────────────────
     st.markdown('<div class="section-header">📤 Step 1 – Upload an Image</div>', unsafe_allow_html=True)
 
     uploaded_embed = st.file_uploader(
-        "Choose a PNG or JPEG image",
-        type=["png", "jpg", "jpeg"],
+        "Choose an image (PNG, JPEG, TIFF)",
+        type=["png", "jpg", "jpeg", "tiff", "tif"],
         key="embed_uploader",
     )
 
@@ -607,315 +612,9 @@ elif page == "💬 Message Embedding":
         # ── Step 2: Message & Method ─────────────────────────────
         st.markdown('<div class="section-header">✍️ Step 2 – Type Your Secret Message</div>', unsafe_allow_html=True)
 
-        # ── Preset long texts (~4000 words each) ──
-        _PRESET_TEXTS = {
-            "Custom (type your own)": "",
-            "📡 Cybersecurity & Cryptography (~4k words)": (
-                "In the ever-evolving landscape of cybersecurity, steganography represents one of the most "
-                "fascinating and technically challenging domains of information hiding. Unlike cryptography, which "
-                "makes a message unreadable but visible, steganography conceals the very existence of the message "
-                "itself. The word steganography derives from the Greek words steganos meaning covered and graphein "
-                "meaning writing. Throughout history, hidden communication has played a crucial role in military "
-                "operations, intelligence gathering, and diplomatic correspondence. Ancient Greeks shaved the heads "
-                "of slaves and tattooed messages on their scalps, waiting for hair to regrow before sending them as "
-                "messengers. During World War II, the German military used microdot technology to shrink photographs "
-                "to the size of a period, embedding them in seemingly innocent letters. Today, digital steganography "
-                "has evolved into a sophisticated discipline that leverages the redundancy inherent in digital media "
-                "files. Images, audio files, video streams, and even network protocols can serve as carriers for "
-                "hidden information. The most common approach is Least Significant Bit substitution, where the least "
-                "significant bits of pixel values are replaced with message bits. Since the human visual system cannot "
-                "perceive changes of plus or minus one intensity level, this method produces stego images that appear "
-                "identical to the originals. However, LSB substitution introduces statistical artifacts that can be "
-                "detected by sophisticated steganalysis techniques. The chi-square attack, proposed by Westfeld and "
-                "Pfitzmann, exploits the fact that LSB embedding equalizes the frequencies of pairs of values that "
-                "differ only in the least significant bit. This creates a distinctive statistical fingerprint that "
-                "can be identified even when only a small portion of the image has been modified. More advanced "
-                "embedding methods like HUGO, WOW, and S-UNIWARD attempt to minimize the statistical detectability "
-                "of the embedding process by assigning higher costs to pixels whose modification would create "
-                "detectable artifacts. HUGO, which stands for Highly Undetectable Steganography, uses the SPAM "
-                "feature model to compute distortion costs based on the impact of pixel modifications on the "
-                "co-occurrence statistics of image residuals. The algorithm identifies textured regions where small "
-                "pixel changes are naturally masked by the complexity of the surrounding area. Smooth regions, where "
-                "any modification would be immediately apparent, receive high distortion costs. The embedding process "
-                "then uses Syndrome Trellis Codes to minimize the total distortion while embedding the desired "
-                "payload. The security of steganographic systems is evaluated using the concept of undetectability, "
-                "which measures the statistical distance between the distributions of cover and stego images. A "
-                "perfectly secure steganographic system would produce stego images that are statistically "
-                "indistinguishable from natural images. In practice, this is impossible for non-zero payloads, but "
-                "modern embedding methods come remarkably close for moderate payload rates. The field of steganalysis "
-                "has also advanced significantly, with machine learning approaches achieving impressive detection "
-                "rates. Feature-based classifiers extract hundreds or thousands of statistical features from images "
-                "and train support vector machines or ensemble classifiers to distinguish between cover and stego "
-                "images. Deep learning approaches have recently shown even better performance, using convolutional "
-                "neural networks that learn to extract relevant features directly from pixel data. The Rich Model "
-                "feature set, which includes thousands of co-occurrence features from multiple image residuals, has "
-                "become the standard benchmark for steganalysis research. The arms race between steganographers and "
-                "steganalysts continues to drive innovation in both fields. As embedding methods become more "
-                "sophisticated, steganalysis techniques must evolve to keep pace. The development of content-adaptive "
-                "steganography, which tailors the embedding process to the specific characteristics of each cover "
-                "image, has made detection significantly more challenging. Meanwhile, advances in deep learning and "
-                "adversarial machine learning are opening new avenues for both attack and defense. The practical "
-                "applications of steganography extend beyond covert communication. Digital watermarking, a closely "
-                "related discipline, uses similar techniques to embed ownership information or copy control signals "
-                "in media files. Forensic watermarking can trace the source of leaked documents by embedding unique "
-                "identifiers in each copy distributed to different recipients. In the medical field, patient "
-                "information can be embedded directly in diagnostic images, ensuring that the data always travels "
-                "with the image. The intersection of steganography with network security has given rise to network "
-                "steganography, where hidden channels are created within network protocols. Covert timing channels "
-                "manipulate the timing of packet transmissions to encode information, while storage channels modify "
-                "unused or optional fields in protocol headers. These techniques can bypass traditional security "
-                "measures like firewalls and intrusion detection systems, making them a significant concern for "
-                "network security professionals. The mathematical foundations of steganography are deeply connected "
-                "to information theory, particularly the concepts of entropy and channel capacity. The embedding "
-                "capacity of a steganographic system is limited by the amount of redundancy in the cover medium and "
-                "the desired level of security. Shannon's noisy channel coding theorem provides theoretical bounds "
-                "on the maximum payload that can be embedded while maintaining a given level of undetectability. "
-                "Rate-distortion theory offers a framework for optimizing the trade-off between embedding capacity "
-                "and statistical detectability. The implementation of secure steganographic systems requires careful "
-                "attention to numerous details beyond the core embedding algorithm. The source of randomness used "
-                "for key generation and embedding decisions must be cryptographically secure. The cover image "
-                "selection process must avoid introducing patterns that could reveal the use of steganography. The "
-                "format of the stego image must preserve the embedded data through any processing that might occur "
-                "during transmission, such as compression or format conversion. These practical considerations often "
-                "determine the real-world security of a steganographic system more than the theoretical properties "
-                "of the embedding algorithm itself. "
-            ) * 3,
-            "🌊 Marine Biology & Ocean Science (~4k words)": (
-                "The world's oceans cover approximately seventy-one percent of Earth's surface and contain "
-                "ninety-seven percent of its water. These vast bodies of water harbor an extraordinary diversity of "
-                "life forms, from microscopic phytoplankton that produce half the world's oxygen to the blue whale, "
-                "the largest animal ever to have lived on Earth. Marine biology, the scientific study of organisms "
-                "in the ocean, encompasses a remarkably broad range of disciplines including ecology, physiology, "
-                "genetics, biochemistry, and conservation science. The ocean is divided into several distinct zones "
-                "based on depth and distance from shore, each supporting unique communities of organisms adapted to "
-                "the specific conditions found there. The intertidal zone, where land meets sea, is one of the most "
-                "dynamic environments on Earth. Organisms here must withstand regular exposure to air, dramatic "
-                "temperature fluctuations, intense wave action, and predation from both marine and terrestrial "
-                "predators. Despite these challenges, intertidal communities are remarkably diverse, featuring "
-                "colorful sea anemones, hardy barnacles, nimble crabs, and resilient seaweeds. The pelagic zone, "
-                "the open ocean, is further divided into the epipelagic, mesopelagic, bathypelagic, abyssopelagic, "
-                "and hadopelagic zones. The epipelagic zone, extending from the surface to about two hundred meters, "
-                "receives enough sunlight to support photosynthesis and consequently harbors the highest "
-                "concentration of marine life. Phytoplankton, the microscopic algae that form the base of most "
-                "marine food webs, thrive in this sunlit layer. These tiny organisms are responsible for roughly "
-                "half of all photosynthetic activity on Earth, producing enormous quantities of oxygen while "
-                "absorbing carbon dioxide from the atmosphere. Coral reefs, often called the rainforests of the sea, "
-                "are among the most biodiverse ecosystems on the planet. Although they cover less than one percent "
-                "of the ocean floor, coral reefs support approximately twenty-five percent of all known marine "
-                "species. The foundation of a coral reef is built by tiny animals called coral polyps, which secrete "
-                "calcium carbonate skeletons that accumulate over thousands of years to form massive reef structures. "
-                "These reefs provide critical habitat for thousands of species of fish, invertebrates, and algae. "
-                "The symbiotic relationship between coral polyps and zooxanthellae, photosynthetic algae that live "
-                "within coral tissue, is essential for reef health. The algae provide the coral with nutrients "
-                "produced through photosynthesis, while the coral provides the algae with a protected environment "
-                "and access to sunlight. Rising ocean temperatures caused by climate change threaten this delicate "
-                "partnership through a process known as coral bleaching, in which stressed corals expel their "
-                "zooxanthellae, turning white and often dying if conditions do not improve. The deep sea, below "
-                "one thousand meters, is a realm of perpetual darkness, crushing pressure, and near-freezing "
-                "temperatures. Despite these extreme conditions, deep-sea ecosystems are surprisingly rich and "
-                "diverse. Hydrothermal vents, first discovered in 1977 along the Galapagos Rift, support thriving "
-                "communities of organisms that derive energy from chemosynthesis rather than photosynthesis. Giant "
-                "tube worms, ghostly white crabs, and dense clusters of mussels and clams cluster around these "
-                "underwater hot springs, sustained by bacteria that oxidize hydrogen sulfide and other chemicals "
-                "released from the Earth's interior. Cold seeps, where methane and other hydrocarbons leak from "
-                "the seafloor, support similar chemosynthetic communities. These deep-sea ecosystems have "
-                "revolutionized our understanding of life on Earth, demonstrating that complex communities can "
-                "thrive without sunlight and suggesting that similar environments could support life on other "
-                "planets or moons. Marine mammals represent some of the most charismatic and well-studied organisms "
-                "in the ocean. Whales, dolphins, seals, sea lions, and manatees have all evolved from terrestrial "
-                "ancestors to become superbly adapted to life in water. Cetaceans, the group that includes whales "
-                "and dolphins, are particularly remarkable for their intelligence, complex social behaviors, and "
-                "sophisticated communication systems. Humpback whales produce elaborate songs that can last for "
-                "hours and travel thousands of kilometers through the ocean. Dolphins use a sophisticated system "
-                "of clicks, whistles, and body language to communicate with one another. Orcas, or killer whales, "
-                "live in stable family groups called pods and pass cultural traditions, including distinctive "
-                "hunting techniques and vocal dialects, from generation to generation. The conservation of marine "
-                "ecosystems has become increasingly urgent as human activities continue to degrade ocean health. "
-                "Overfishing has depleted fish populations worldwide, with some species reduced to a fraction of "
-                "their historical abundance. Plastic pollution has become ubiquitous in the marine environment, "
-                "with microplastics found in organisms from the deepest ocean trenches to Arctic sea ice. Ocean "
-                "acidification, caused by the absorption of excess atmospheric carbon dioxide, threatens the ability "
-                "of shell-forming organisms to build their protective structures. Marine protected areas, "
-                "sustainable fishing practices, and international agreements to reduce pollution offer hope for "
-                "the future of ocean ecosystems, but the scale of the challenges requires unprecedented global "
-                "cooperation and commitment. "
-            ) * 3,
-            "🚀 Space Exploration & Astrophysics (~4k words)": (
-                "The exploration of space represents one of humanity's greatest scientific and technological "
-                "achievements. From the first artificial satellite Sputnik launched by the Soviet Union in 1957 to "
-                "the ongoing missions to Mars and beyond, space exploration has expanded our understanding of the "
-                "universe and our place within it. The Space Race between the United States and the Soviet Union "
-                "during the Cold War era drove rapid advances in rocket technology, materials science, and "
-                "telecommunications. The Apollo program, which landed twelve astronauts on the Moon between 1969 "
-                "and 1972, remains the most ambitious crewed spaceflight program ever undertaken. The development "
-                "of the Space Shuttle, which flew 135 missions between 1981 and 2011, demonstrated the feasibility "
-                "of reusable spacecraft and enabled the construction of the International Space Station, a "
-                "permanently crewed laboratory orbiting Earth at an altitude of approximately four hundred "
-                "kilometers. The ISS, a collaborative project involving space agencies from the United States, "
-                "Russia, Europe, Japan, and Canada, has been continuously occupied since November 2000 and has "
-                "hosted more than two hundred and fifty crew members from nineteen countries. Research conducted "
-                "aboard the ISS spans a wide range of disciplines including biology, physics, materials science, "
-                "and Earth observation. Experiments in microgravity have yielded insights into fundamental physical "
-                "processes, protein crystallization, and the effects of long-duration spaceflight on the human body. "
-                "Robotic exploration of the solar system has been equally transformative. The Voyager 1 and 2 "
-                "spacecraft, launched in 1977, have traveled beyond the heliopause, the boundary where the solar "
-                "wind meets the interstellar medium, becoming the first human-made objects to enter interstellar "
-                "space. The Mars rovers Spirit, Opportunity, and Curiosity have explored the Martian surface for "
-                "years, discovering evidence of ancient water and conditions that might have supported microbial "
-                "life. The Perseverance rover, which landed on Mars in February 2021, is collecting rock and soil "
-                "samples for eventual return to Earth and carries the Ingenuity helicopter, the first aircraft to "
-                "achieve powered flight on another planet. The Cassini-Huygens mission spent thirteen years "
-                "studying Saturn and its moons, revealing the geysers of Enceladus, the methane lakes of Titan, "
-                "and the intricate structure of Saturn's rings. The New Horizons spacecraft provided the first "
-                "close-up images of Pluto in 2015, revealing a surprisingly complex and geologically active world. "
-                "The James Webb Space Telescope, launched in December 2021, represents a quantum leap in space-based "
-                "astronomy. With its six-point-five-meter primary mirror and suite of infrared instruments, JWST "
-                "can observe the universe with unprecedented sensitivity and resolution. The telescope has already "
-                "captured stunning images of distant galaxies, stellar nurseries, and exoplanet atmospheres. Its "
-                "observations are expected to revolutionize our understanding of galaxy formation, stellar "
-                "evolution, and the potential for life beyond Earth. The discovery of exoplanets, planets orbiting "
-                "stars other than our Sun, has been one of the most exciting developments in modern astronomy. "
-                "The Kepler Space Telescope, which operated from 2009 to 2018, discovered more than two thousand "
-                "confirmed exoplanets by detecting the tiny dips in stellar brightness caused when a planet "
-                "transits in front of its host star. The TESS mission, launched in 2018, continues this survey "
-                "with a focus on nearby bright stars. To date, astronomers have confirmed the existence of more "
-                "than five thousand exoplanets, ranging from hot Jupiters that orbit their stars in mere days to "
-                "potentially habitable rocky worlds in the temperate zones of their stellar systems. The search "
-                "for biosignatures in exoplanet atmospheres, using spectroscopic observations from telescopes like "
-                "JWST, represents one of the most promising avenues for detecting extraterrestrial life. Dark "
-                "matter and dark energy, which together constitute approximately ninety-five percent of the total "
-                "mass-energy content of the universe, remain among the greatest mysteries in physics. Dark matter, "
-                "which interacts with ordinary matter only through gravity, is thought to form a cosmic web of "
-                "filaments and halos that provides the scaffolding for galaxy formation. Dark energy, a mysterious "
-                "force that is accelerating the expansion of the universe, was discovered through observations of "
-                "distant supernovae in 1998. Understanding the nature of dark matter and dark energy is a primary "
-                "goal of contemporary cosmology and particle physics. Experiments at the Large Hadron Collider, "
-                "underground dark matter detectors, and space-based observatories are all contributing to this "
-                "effort. The future of space exploration holds extraordinary promise. Plans for crewed missions to "
-                "Mars are being developed by both government agencies and private companies. The Artemis program "
-                "aims to establish a sustainable human presence on the Moon as a stepping stone for Mars exploration. "
-                "Commercial spaceflight companies are making access to space more affordable and routine. Advanced "
-                "propulsion concepts, including nuclear thermal rockets and solar sails, could dramatically reduce "
-                "travel times to distant destinations. The search for life beyond Earth, whether in the subsurface "
-                "oceans of Europa and Enceladus or in the atmospheres of distant exoplanets, continues to inspire "
-                "scientists and the public alike. "
-            ) * 3,
-            "🎵 Music Theory & Composition (~4k words)": (
-                "Music theory is the academic discipline that studies the practices and possibilities of music. "
-                "It encompasses the analysis of musical elements such as pitch, rhythm, harmony, melody, form, "
-                "texture, and timbre. From the ancient Greek philosopher Pythagoras, who discovered the mathematical "
-                "ratios underlying musical intervals, to modern computational approaches that use algorithms to "
-                "analyze and generate music, the theoretical study of music has evolved dramatically over millennia. "
-                "The Western tonal system, which has dominated European and American music since the Baroque period, "
-                "is built upon a twelve-note chromatic scale derived from the harmonic series. The seven notes of "
-                "the major scale, along with their associated chords and harmonic progressions, form the foundation "
-                "of most Western music. The concept of tonality, the organization of music around a central pitch "
-                "called the tonic, gives music a sense of direction and resolution that listeners find deeply "
-                "satisfying. Harmony, the simultaneous sounding of two or more notes, is one of the most complex "
-                "and expressive elements of Western music. The study of harmony involves understanding how chords "
-                "are constructed from intervals, how they function within a key, and how they can be connected in "
-                "progressions that create tension and resolution. The most fundamental harmonic progression in "
-                "Western music is the authentic cadence, in which the dominant chord resolves to the tonic. This "
-                "progression, built on the strongest harmonic relationship in the tonal system, provides the sense "
-                "of closure that marks the end of phrases, sections, and entire compositions. More complex "
-                "progressions, involving secondary dominants, borrowed chords, and chromatic mediants, create the "
-                "rich harmonic language that characterizes the music of composers like Beethoven, Chopin, and Wagner. "
-                "Counterpoint, the art of combining independent melodic lines, reached its highest development in "
-                "the Baroque period, particularly in the works of Johann Sebastian Bach. The fugue, a contrapuntal "
-                "composition in which a theme called the subject is introduced in one voice and then imitated by "
-                "other voices in succession, represents one of the most intellectually demanding and aesthetically "
-                "rewarding forms in all of music. Bach's Well-Tempered Clavier, a collection of forty-eight "
-                "preludes and fugues in all major and minor keys, is considered the definitive masterwork of "
-                "contrapuntal writing. Rhythm, the organization of music in time, is perhaps the most immediately "
-                "perceptible element of music. The meter of a piece, whether duple, triple, or more complex, "
-                "establishes a framework of strong and weak beats that guides the listener's perception of musical "
-                "time. Syncopation, the deliberate displacement of rhythmic accents from strong to weak beats, "
-                "creates a sense of forward motion and excitement that is characteristic of jazz, funk, and many "
-                "other genres. Polyrhythm, the simultaneous use of two or more conflicting rhythmic patterns, is "
-                "a defining feature of West African music and its diaspora traditions, including Afro-Cuban music "
-                "and Brazilian samba. Musical form, the large-scale organization of a composition, provides the "
-                "structural framework that gives a piece coherence and shape. Sonata form, the most important "
-                "large-scale form in Classical and Romantic music, consists of an exposition that presents two "
-                "contrasting themes in different keys, a development section that elaborates and transforms this "
-                "material, and a recapitulation that restates both themes in the home key. This form, which "
-                "embodies the dialectical process of conflict and resolution, has been used by countless composers "
-                "from Haydn and Mozart to Brahms and Mahler. Other important forms include the rondo, the theme "
-                "and variations, the binary and ternary forms, and the through-composed form. The twentieth century "
-                "witnessed a radical transformation of musical language. Composers like Arnold Schoenberg, Alban "
-                "Berg, and Anton Webern developed atonality and serialism, systems that abandoned traditional "
-                "tonality in favor of new organizing principles. Schoenberg's twelve-tone method, in which all "
-                "twelve notes of the chromatic scale are arranged in a specific order called a tone row and "
-                "manipulated through transposition, inversion, and retrograde, provided a systematic approach to "
-                "composing atonal music. Later composers like Pierre Boulez and Karlheinz Stockhausen extended "
-                "serial principles to rhythm, dynamics, and timbre, creating total serialism. Meanwhile, composers "
-                "like John Cage explored indeterminacy and chance operations, challenging fundamental assumptions "
-                "about the nature of musical composition. Minimalism, pioneered by Steve Reich, Philip Glass, and "
-                "Terry Riley, returned to tonal harmony and steady pulse while emphasizing gradual process and "
-                "repetition. Electronic music, made possible by advances in technology, opened entirely new "
-                "dimensions of sonic exploration. The development of synthesizers, samplers, and digital audio "
-                "workstations has democratized music production, enabling anyone with a computer to create "
-                "professional-quality recordings. "
-            ) * 3,
-            "🍳 Culinary Arts & Food Science (~4k words)": (
-                "The culinary arts represent a fascinating intersection of science, creativity, and cultural "
-                "tradition. Cooking, at its most fundamental level, is the application of heat and other forms of "
-                "energy to food in order to transform its texture, flavor, and nutritional properties. The Maillard "
-                "reaction, named after French chemist Louis-Camille Maillard who first described it in 1912, is "
-                "perhaps the single most important chemical process in cooking. This complex cascade of reactions "
-                "between amino acids and reducing sugars produces hundreds of different flavor and aroma compounds, "
-                "creating the characteristic brown color and rich taste of grilled meat, toasted bread, roasted "
-                "coffee, and dark beer. Understanding the Maillard reaction is essential for any serious cook, as "
-                "it explains why high heat and dry surfaces are necessary for proper browning. Caramelization, a "
-                "related but distinct process, occurs when sugars are heated above their melting point, producing "
-                "complex flavors ranging from buttery and nutty to bitter and smoky. The science of fermentation "
-                "has been central to human civilization for thousands of years. Bread, cheese, wine, beer, yogurt, "
-                "soy sauce, kimchi, and countless other foods depend on the metabolic activities of microorganisms, "
-                "primarily yeasts and bacteria, to develop their characteristic flavors and textures. In bread "
-                "making, yeast converts sugars into carbon dioxide and ethanol, causing the dough to rise and "
-                "developing complex flavors through the production of organic acids and aromatic compounds. Lactic "
-                "acid bacteria play a crucial role in the production of fermented dairy products, converting lactose "
-                "into lactic acid, which gives yogurt and cheese their tangy flavor and acts as a natural "
-                "preservative. The art of cheesemaking involves a remarkable range of techniques, from the simple "
-                "acid coagulation used to make fresh cheeses like ricotta to the complex aging processes that "
-                "transform milk into intensely flavored varieties like Parmigiano-Reggiano, aged for a minimum "
-                "of twelve months and often for two years or more. The concept of umami, the fifth basic taste "
-                "alongside sweet, sour, salty, and bitter, has transformed our understanding of flavor. Identified "
-                "by Japanese chemist Kikunae Ikeda in 1908, umami is the savory, mouth-coating taste produced by "
-                "glutamic acid and certain nucleotides. Foods rich in umami include aged cheeses, fermented soy "
-                "products, mushrooms, tomatoes, and cured meats. The strategic use of umami-rich ingredients can "
-                "dramatically enhance the flavor of a dish without adding fat or salt. Molecular gastronomy, a "
-                "movement that applies scientific principles and techniques to cooking, has revolutionized haute "
-                "cuisine since the late twentieth century. Pioneers like Ferran Adria, Heston Blumenthal, and "
-                "Grant Achatz have used techniques such as spherification, gelification, emulsification, and "
-                "sous vide cooking to create dishes that challenge conventional expectations about food. "
-                "Spherification, which uses sodium alginate and calcium chloride to create spheres of liquid "
-                "encased in a thin gel membrane, has been used to produce caviar-like pearls of everything from "
-                "olive oil to mango juice. Sous vide cooking, in which food is sealed in vacuum bags and cooked "
-                "in precisely temperature-controlled water baths, enables levels of precision and consistency that "
-                "are impossible with traditional cooking methods. A steak cooked sous vide at exactly fifty-four "
-                "degrees Celsius will be perfectly medium-rare from edge to edge, with none of the gray overcooked "
-                "band that characterizes conventionally prepared meat. The science of flavor pairing, which "
-                "identifies complementary ingredients based on shared volatile organic compounds, has led to "
-                "surprising and delicious combinations like chocolate and blue cheese, strawberry and coriander, "
-                "and white chocolate and caviar. Baking, often described as the most precise of the culinary arts, "
-                "relies heavily on exact measurements and chemical reactions. The interplay of flour proteins, "
-                "particularly glutenin and gliadin, which combine to form gluten when hydrated and kneaded, is "
-                "fundamental to the texture of baked goods. The ratio of these proteins varies among different types "
-                "of flour, which is why bread flour with its higher protein content produces chewy, structured "
-                "loaves while cake flour with lower protein content yields tender, delicate crumbs. Leavening "
-                "agents, whether biological like yeast or chemical like baking powder and baking soda, produce the "
-                "gas bubbles that give baked goods their light, airy texture. The balance between structure and "
-                "tenderness, between crisp crust and soft interior, between sweet and savory, is what distinguishes "
-                "great baking from merely adequate results. The cultural dimensions of food are equally fascinating. "
-                "Every cuisine in the world reflects the history, geography, climate, and values of the culture "
-                "that created it. The spice trade routes that connected Asia, Africa, and Europe for millennia "
-                "shaped the political and economic history of nations. The Columbian Exchange, the transfer of "
-                "plants, animals, and diseases between the Old and New Worlds following Columbus's voyages, "
-                "transformed cuisines on every continent. Tomatoes, potatoes, corn, and chili peppers, all "
-                "originally from the Americas, became essential ingredients in Italian, Indian, Chinese, and "
-                "countless other cuisines. "
-            ) * 3,
-        }
+        # ── Preset long texts – imported from src/preset_texts.py ──
+        from preset_texts import PRESET_TEXTS as _PRESET_TEXTS  # noqa: E402
+
 
         preset_choice = st.selectbox(
             "Choose a preset message or write your own",
@@ -968,9 +667,8 @@ elif page == "💬 Message Embedding":
                 try:
                     if method == "LSB (Classic)":
                         with st.spinner("Embedding with LSB …"):
-                            stego_arr, n_bits = embed_lsb_manual(embed_array, secret_msg)
-                            stego_pil = Image.fromarray(stego_arr)
-                            stego_gray_result = cv2.cvtColor(stego_arr, cv2.COLOR_RGB2GRAY)
+                            stego_gray_result, n_bits = embed_lsb_manual(embed_gray, secret_msg)
+                            stego_pil = Image.fromarray(stego_gray_result, mode="L")
 
                         st.session_state["emb_stego_pil"] = stego_pil
                         st.session_state["emb_stego_gray"] = stego_gray_result
@@ -1028,16 +726,32 @@ elif page == "💬 Message Embedding":
                 st.markdown("**Stego Image**")
                 st.image(stego_pil, use_container_width=True)
 
-            # pixel diff
-            diff = np.abs(orig_gray.astype(np.int16) - stego_gray_res.astype(np.int16)).astype(np.uint8)
-            fig_d, ax_d = plt.subplots(figsize=(7, 3))
-            im_d = ax_d.imshow(diff * 80, cmap="hot")
-            ax_d.set_title("Pixel Difference (×80)", fontsize=10)
-            ax_d.axis("off")
-            fig_d.colorbar(im_d, ax=ax_d, shrink=0.6)
-            fig_d.patch.set_facecolor("#1e1e2f")
-            ax_d.title.set_color("#e0e0e0")
-            st.pyplot(fig_d, use_container_width=True)
+            # Embedding Map
+            st.markdown("#### 🗺️ Embedding Map")
+            ec1, ec2 = st.columns(2)
+            with ec1:
+                if emb_method == "LSB":
+                    # For LSB, bits are sequential from the start
+                    mask = np.zeros_like(orig_gray, dtype=np.float32)
+                    mask.ravel()[:n_bits] = 1.0
+                    st.pyplot(_plot_heatmap(mask, "Sequential Bit Distribution", cmap="magma"), use_container_width=True)
+                else: # HUGO
+                    # Show where bits were actually placed (estimated change map or probability map)
+                    hugo_temp = HugoAnalyzer()
+                    rho = hugo_temp.compute_distortion_map(orig_gray)
+                    st.pyplot(_plot_heatmap(rho, "HUGO Adaptive Cost Map", cmap="inferno", log_scale=True), use_container_width=True)
+            
+            with ec2:
+                # Amplified pixel difference
+                diff = np.abs(orig_gray.astype(np.int16) - stego_gray_res.astype(np.int16)).astype(np.uint8)
+                fig_d, ax_d = plt.subplots(figsize=(7, 3))
+                im_d = ax_d.imshow(diff * 80, cmap="hot")
+                ax_d.set_title("Amplified Difference (×80)", fontsize=10)
+                ax_d.axis("off")
+                fig_d.colorbar(im_d, ax=ax_d, shrink=0.6)
+                fig_d.patch.set_facecolor("#1e1e2f")
+                ax_d.title.set_color("#e0e0e0")
+                st.pyplot(fig_d, use_container_width=True)
 
             # download button
             buf = io.BytesIO()
@@ -1056,11 +770,8 @@ elif page == "💬 Message Embedding":
             if st.button("🔓 Extract Hidden Message", use_container_width=True):
                 with st.spinner("Extracting …"):
                     if emb_method == "LSB":
-                        if "emb_original_arr" in st.session_state:
-                            extracted = extract_lsb_manual(
-                                np.array(stego_pil) if stego_pil.mode == "RGB"
-                                else np.array(stego_pil.convert("RGB"))
-                            )
+                        if "emb_original_gray" in st.session_state:
+                            extracted = extract_lsb_manual(stego_gray_res)
                         else:
                             extracted = "[Cannot extract – original data missing]"
                     else:  # HUGO
@@ -1090,8 +801,8 @@ elif page == "💬 Message Embedding":
 
             if st.button("🔍 Run Detection", type="primary", use_container_width=True, key="detect_embed"):
                 with st.spinner("Running detection …"):
-                    det_clean = _run_detection_simple(orig_gray)
-                    det_stego = _run_detection_simple(stego_gray_res)
+                    det_clean = _run_detection_simple(orig_gray, threshold)
+                    det_stego = _run_detection_simple(stego_gray_res, threshold)
                 st.session_state["emb_det_clean"] = det_clean
                 st.session_state["emb_det_stego"] = det_stego
 
@@ -1102,27 +813,29 @@ elif page == "💬 Message Embedding":
                 dd1, dd2 = st.columns(2)
                 with dd1:
                     st.markdown("##### 🟢 Original")
-                    _verdict_badge_embed(det_clean["is_stego"], "Verdict")
+                    _verdict_badge(det_clean["is_stego"], "Verdict")
                     st.markdown("")
-                    ddc1, ddc2 = st.columns(2)
+                    ddc1, ddc2, ddc3 = st.columns(3)
                     ddc1.metric("Global χ²", f"{det_clean['p_global']:.4f}")
-                    ddc2.metric("HUGO SPAM", f"{det_clean['p_hugo']:.4f}")
+                    ddc2.metric("Chunk χ²", f"{det_clean['p_chunk']:.4f}")
+                    ddc3.metric("HUGO SPAM", f"{det_clean['p_hugo']:.4f}")
                     st.metric("Final Score", f"{det_clean['p_final']*100:.2f}%")
 
                 with dd2:
                     st.markdown("##### 🔴 Stego")
-                    _verdict_badge_embed(det_stego["is_stego"], "Verdict")
+                    _verdict_badge(det_stego["is_stego"], "Verdict")
                     st.markdown("")
-                    dds1, dds2 = st.columns(2)
+                    dds1, dds2, dds3 = st.columns(3)
                     dds1.metric("Global χ²", f"{det_stego['p_global']:.4f}")
-                    dds2.metric("HUGO SPAM", f"{det_stego['p_hugo']:.4f}")
+                    dds2.metric("Chunk χ²", f"{det_stego['p_chunk']:.4f}")
+                    dds3.metric("HUGO SPAM", f"{det_stego['p_hugo']:.4f}")
                     st.metric("Final Score", f"{det_stego['p_final']*100:.2f}%")
 
                 # quick bar chart
                 fig_b, ax_b = plt.subplots(figsize=(6, 3))
-                labels_b = ["Global χ²", "HUGO SPAM", "Final"]
-                c_vals = [det_clean["p_global"], det_clean["p_hugo"], det_clean["p_final"]]
-                s_vals = [det_stego["p_global"], det_stego["p_hugo"], det_stego["p_final"]]
+                labels_b = ["Global χ²", "Chunk χ²", "HUGO SPAM", "Final"]
+                c_vals = [det_clean["p_global"], det_clean["p_chunk"], det_clean["p_hugo"], det_clean["p_final"]]
+                s_vals = [det_stego["p_global"], det_stego["p_chunk"], det_stego["p_hugo"], det_stego["p_final"]]
                 xb = np.arange(len(labels_b))
                 wb = 0.35
                 ax_b.bar(xb - wb/2, c_vals, wb, label="Clean", color="#6ee7b7", edgecolor="#064e3b")

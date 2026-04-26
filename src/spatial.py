@@ -23,42 +23,46 @@ class SpatialAnalyzer:
     
     def detect_lsb_anomalies(self, histogram_data):
         """Searches for LSB attacks using the Pairs of Values (PoV).
-        Returns an anomaly score (p-value) between 0.0 and 1.0 using
-        the Chi-Square test.
-        If our p-value is close to 1.0, this indicates a high prob of
-        steganography. Close to 0.0 is considered clean.
-        """
+        Returns a suspicion score between 0.0 and 1.0.
 
-        chi_square_stats=0.0
-        valid_pairs=0
+        Score interpretation:
+          close to 1.0 → high suspicion of LSB steganography
+          close to 0.0 → natural distribution, likely clean
+
+        How it works:
+          LSB embedding equalises the frequencies of value pairs (2k, 2k+1),
+          producing a large chi-square statistic.  A large statistic gives a
+          very small p-value, so we return (1 − p_value) as the suspicion score.
+        """
+        chi_square_stats = 0.0
+        valid_pairs = 0
 
         for i in range(128):
-            
-            even_observed = histogram_data[2*i]
-            odd_observed = histogram_data[2*i+1]
-            pair_total=even_observed+odd_observed
+            even_observed = histogram_data[2 * i]
+            odd_observed  = histogram_data[2 * i + 1]
+            pair_total = even_observed + odd_observed
 
-            # if this pair of values does not exist in the image, skip
-            if pair_total==0:
+            # skip value pairs with insufficient data to ensure Chi-Square validity
+            if pair_total < 5:
                 continue
 
-            valid_pairs+=1
+            valid_pairs += 1
 
-            """
-            To find the expected, we get the avg of the total.
-            Because stego image will equalize the frequency of 
-            odd and evens.
-            """
-            expected=pair_total/2.0
+            # Expected count if LSB were perfectly equalised
+            expected = pair_total / 2.0
+            chi_square_stats += ((even_observed - expected) ** 2) / expected
+            chi_square_stats += ((odd_observed  - expected) ** 2) / expected
 
-            chi_square_stats+=((even_observed-expected)**2)/expected
-            chi_square_stats+=((odd_observed-expected)**2)/expected
-
-        # we are gonna assume it clean if there is not enough data.
+        # not enough data → assume clean
         if valid_pairs < 2:
-            return 1.0
-        
+            return 0.0
+
         degrees_of_freedom = valid_pairs - 1
-        p_value = 1.0 - chi2.cdf(chi_square_stats, degrees_of_freedom)
-        return float(p_value)
+        
+        # Calculate p-value: probability that observed pairs fit the equalised model
+        p_value = chi2.sf(chi_square_stats, degrees_of_freedom)
+        
+        # Square root scaling to make low-payload embedding more visible in UI
+        suspicion = np.sqrt(p_value)
+        return float(suspicion)
 
