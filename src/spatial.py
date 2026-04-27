@@ -66,3 +66,19 @@ class SpatialAnalyzer:
         suspicion = np.sqrt(p_value)
         return float(suspicion)
 
+    def calculate_lsb_entropy(self, image_matrix):
+        """
+        Quantifies the randomness of the 0th bit plane; steganography pushes this toward 1.0.
+        Returns the Shannon entropy (1-D feature).
+        """
+        lsb_plane = image_matrix & 1
+        p1 = np.mean(lsb_plane)
+        p0 = 1.0 - p1
+        
+        if p0 == 0 or p1 == 0:
+            return 0.0
+            
+        entropy = - (p0 * np.log2(p0) + p1 * np.log2(p1))
+        return float(entropy)
+
+

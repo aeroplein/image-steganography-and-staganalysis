@@ -51,9 +51,10 @@ class ImageProcessor:
         Raises:
             ValueError: If the input has an unsupported shape.
         """
-        # Check if the input is a 3-channel RGB image using shape and len checks
         if len(image_matrix.shape) == 3 and image_matrix.shape[2] == 3:
-            return cv2.cvtColor(image_matrix, cv2.COLOR_RGB2GRAY)
+            # Grayscale conversion acts as a low-pass filter and destroys stego signals.
+            # We return the Green channel instead, which is heavily used by our stego algorithms.
+            return image_matrix[:, :, 1]
         # If the image has exactly 2 dimensions, it is already grayscale
         elif len(image_matrix.shape) == 2:
             return image_matrix
@@ -78,3 +79,15 @@ class ImageProcessor:
         """
         texture_map= self.compute_texture_map(gray_image)
         return texture_map>=threshold
+
+    def calculate_smoothing_residuals(self, image_matrix):
+        """
+        Calculates the mean and standard deviation of |Image - GaussianBlurred|.
+        This 2-D feature captures high-frequency 'stego grit' introduced by modifications.
+        """
+        # Ensure the image is in float32 for accurate difference calculation
+        img_float = image_matrix.astype(np.float32)
+        blurred = cv2.GaussianBlur(img_float, (5, 5), 0)
+        
+        residual = np.abs(img_float - blurred)
+        return float(np.mean(residual)), float(np.std(residual))

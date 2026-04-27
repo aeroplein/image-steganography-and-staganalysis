@@ -267,7 +267,7 @@ st.sidebar.markdown("---")
 # --- Konfigürasyon (Sidebar) ---
 page = st.sidebar.radio(
     "Navigate",
-    ["🔍 LSB & DCT Analysis", "🕵️ HUGO Steganography", "💬 Message Embedding"],
+    ["🔍 LSB & DCT Analysis", "🕵️ HUGO Steganography", "💬 Message Embedding", "🤖 Model Training"],
     index=0,
 )
 st.sidebar.markdown("---")
@@ -1037,3 +1037,42 @@ elif page == "💬 Message Embedding":
                 for sp in ax_b.spines.values():
                     sp.set_color("#3a3a5c")
                 st.pyplot(fig_b, use_container_width=True)
+
+# ╔══════════════════════════════════════════════════════════════╗
+# ║  PAGE 4 – Model Training Dashboard                          ║
+# ╚══════════════════════════════════════════════════════════════╝
+elif page == "🤖 Model Training":
+    st.title("🤖 ML Model Retraining Dashboard")
+    st.markdown(
+        "Use this panel to retrain the Gradient Boosting model on the `dataset/Balanced_Dataset` folder. "
+        "This is required whenever the Feature Extractor architecture is updated (e.g., to the 105-D advanced vector)."
+    )
+    
+    st.warning(
+        "⚠️ **Requirement:** Make sure you have already generated the dataset using `dataset/generate_balanced_dataset.py`. "
+        "The folder `dataset/Balanced_Dataset` must exist and contain the Clean, LSB, and HUGO subdirectories."
+    )
+    
+    if st.button("🚀 Start Model Training", type="primary", use_container_width=True):
+        with st.spinner("Training ML Model... Please wait, this may take a few minutes depending on dataset size."):
+            import io
+            from contextlib import redirect_stdout
+            from train_model import train_stego_detector
+            
+            # Capture stdout to show in UI
+            f = io.StringIO()
+            success = False
+            
+            with redirect_stdout(f):
+                try:
+                    train_stego_detector()
+                    success = True
+                except Exception as e:
+                    print(f"\n❌ Error during training: {e}")
+            
+            if success:
+                st.success("✅ Model training completed successfully!")
+            else:
+                st.error("❌ Model training failed. Check the logs below.")
+                
+            st.code(f.getvalue(), language="text")

@@ -37,15 +37,15 @@ def embed_hugo_real(img_array, payload_rate=0.2):
     return stego_array
 
 def generate_balanced_data():
-    print("🚀 Starting Triple-Folder Dataset Generation...")
+    print("Starting Triple-Folder Dataset Generation...")
     
     files = []
     for root, _, filenames in os.walk(SOURCE_DIR):
         for f in filenames:
-            if f.lower().endswith(('.png', '.tiff', '.tif', '.bmp')):
+            if f.lower().endswith(('.png', '.tiff', '.tif', '.bmp', '.jpg', '.jpeg')):
                 files.append(os.path.join(root, f))
     
-    print(f"📦 Found {len(files)} source images.")
+    print(f"Found {len(files)} source images.")
     
     count = 0
     for path in files:
@@ -79,9 +79,9 @@ def generate_balanced_data():
             print(f"\rProgress: {count}/{len(files)} images processed (Clean, LSB, and HUGO created for each)", end='')
             
         except Exception as e:
-            print(f"\n❌ Error processing {name}: {e}")
+            print(f"\nError processing {name}: {e}")
 
-    print(f"\n\n✅ Balanced dataset ready in {BASE_DIR}")
+    print(f"\n\nBalanced dataset ready in {BASE_DIR}")
     print(f"Folders: Clean_Images, Stego_LSB, Stego_HUGO ({count} images each)")
 
 if __name__ == "__main__":
