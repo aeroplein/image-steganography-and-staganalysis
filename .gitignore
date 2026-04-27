@@ -12,16 +12,23 @@ image_processor_hugo.py
 # --- Python & Sistem ---
 __pycache__/
 *.py[cod]
-*$py.class
 .env
 .venv
-env/
-venv/
 .DS_Store
 Thumbs.db
 
-# --- Dokümantasyon ---
-sobel_gradient.md
-implementation_plan.md
-todo.md
-*.md
+# --- Datasets (Exclude large image folders) ---
+dataset/Clean_Images/
+dataset/Stego_Images/
+dataset/Balanced_Dataset/
+
+# --- Artifacts & Large Files ---
+src/models/*.joblib
+*.joblib
+*.png
+*.zip
+
+# --- Docs & Notes ---
+*.md
+!README.md
+!presentation_notes.md

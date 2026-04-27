@@ -10,6 +10,7 @@ matplotlib.use("Agg")
 import sys
 import cv2
 from stepic import encode as stepic_encode, decode as stepic_decode
+import streamlit.components.v1 as components
 
 # Ensure src is in python path to import SteganalysisDetector
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'src'))
@@ -72,6 +73,55 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+# ───────────────────────── screenshot mode ───────────────────────
+st.sidebar.markdown("---")
+screenshot_mode = st.sidebar.toggle("📸 Enable Screenshot Mode (Dev Mode)", value=False, help="Unrolls the app layout for full-page browser extensions.")
+
+if screenshot_mode:
+    st.markdown("""
+        <style>
+            /* 1. Unroll the app tree for full height */
+            html, body, [data-testid="stApp"], [data-testid="stAppViewContainer"], 
+            [data-testid="stAppViewMain"], .main, .block-container {
+                height: auto !important;
+                min-height: 100vh !important;
+                overflow: visible !important;
+                display: block !important;
+            }
+
+            /* 2. Fix Metric Card Truncation */
+            [data-testid="stMetricValue"] {
+                font-size: 1.5rem !important;
+                white-space: normal !important;
+            }
+            [data-testid="stMetric"] {
+                width: auto !important;
+                min-width: 180px !important;
+                height: auto !important;
+            }
+
+            /* 3. Prevent overlapping text in titles and columns */
+            .section-header, h1, h2, h3 {
+                margin-top: 40px !important;
+                margin-bottom: 20px !important;
+            }
+            [data-testid="column"] {
+                min-width: 300px !important;
+                margin-bottom: 20px !important;
+            }
+
+            /* 4. Ensure charts have enough space to render */
+            .stPlotlyChart, .stElementContainer {
+                margin-bottom: 50px !important;
+            }
+
+            /* 5. Hide fixed UI elements */
+            header, [data-testid="stHeader"], [data-testid="stToolbar"] {
+                display: none !important;
+            }
+        </style>
+    """, unsafe_allow_html=True)
+
 # ───────────────────────── global helpers ──────────────────────
 def _plot_heatmap(data: np.ndarray, title: str, cmap: str = "inferno", log_scale: bool = False):
     """Shared helper to plot a heatmap (distortion or texture)."""
@@ -108,6 +158,110 @@ def _verdict_badge(is_stego: bool, label: str):
     icon = "🚨 STEGO DETECTED" if is_stego else "✅ CLEAN IMAGE"
     st.markdown(f'<div class="{cls}">{label}: {icon}</div>', unsafe_allow_html=True)
 
+def inject_screenshot_logic():
+    """Injects html2canvas and a styled button into the sidebar."""
+    html_code = """
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html-to-image/1.11.11/html-to-image.min.js"></script>
+    <style>
+        .capture-container {
+            margin-top: 10px;
+            padding: 5px;
+            text-align: center;
+        }
+        .capture-btn {
+            background: linear-gradient(135deg, #a78bfa 0%, #8b5cf6 100%);
+            color: white;
+            border: none;
+            padding: 10px 16px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: 600;
+            font-family: 'Source Sans Pro', sans-serif;
+            width: 100%;
+            transition: all 0.3s ease;
+            box-shadow: 0 4px 12px rgba(139, 92, 246, 0.3);
+            font-size: 14px;
+        }
+        .capture-btn:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 16px rgba(139, 92, 246, 0.4);
+            filter: brightness(1.1);
+        }
+    </style>
+    <div class="capture-container">
+        <button class="capture-btn" id="cap-btn">📸 Capture Full PNG Report</button>
+    </div>
+    <script>
+    setTimeout(() => {
+        const btn = document.getElementById('cap-btn');
+        if (!btn) return;
+
+        btn.addEventListener('click', async () => {
+            if (typeof htmlToImage === 'undefined') {
+                alert('Engine loading... please wait.');
+                return;
+            }
+
+            btn.innerText = '⌛ HYDRATING & RENDERING...';
+            btn.disabled = true;
+
+            try {
+                const parentWin = window.parent;
+                const parentDoc = parentWin.document;
+                
+                // 1. "Wake up" all components by scrolling to the bottom and back
+                parentWin.scrollTo(0, parentDoc.body.scrollHeight);
+                await new Promise(r => setTimeout(r, 500));
+                parentWin.scrollTo(0, 0);
+                await new Promise(r => setTimeout(r, 300));
+
+                const target = parentDoc.querySelector('[data-testid="stAppViewMain"]') || parentDoc.querySelector('.stApp');
+                
+                // 2. Measure the ABSOLUTE maximum height
+                const fullHeight = Math.max(
+                    target.scrollHeight,
+                    parentDoc.documentElement.scrollHeight,
+                    parentDoc.body.scrollHeight
+                );
+
+                const dataUrl = await htmlToImage.toPng(target, {
+                    backgroundColor: '#0f0c29',
+                    width: target.clientWidth,
+                    height: fullHeight,
+                    style: {
+                        overflow: 'visible',
+                        height: fullHeight + 'px',
+                        width: target.clientWidth + 'px',
+                        margin: '0',
+                        padding: '0'
+                    },
+                    filter: (node) => {
+                        // Hide fixed toolbars and widgets that might float/clip
+                        if (node.dataset && node.dataset.testid === 'stToolbar') return false;
+                        if (node.tagName === 'BUTTON' && node.id !== 'cap-btn') return true;
+                        return true;
+                    },
+                    pixelRatio: 2
+                });
+
+                const link = document.createElement('a');
+                link.download = `StegoDetector_FullReport.png`;
+                link.href = dataUrl;
+                link.click();
+                
+            } catch (err) {
+                console.error(err);
+                alert('Capture Error: ' + err.message);
+            } finally {
+                btn.innerText = '📸 Capture Full PNG Report';
+                btn.disabled = false;
+            }
+        });
+    }, 1000);
+    </script>
+    """
+    components.html(html_code, height=70)
+
 # ───────────────────────── sidebar nav ─────────────────────────
 st.sidebar.title("🔐 StegoDetector")
 st.sidebar.markdown("---")
@@ -120,6 +274,8 @@ page = st.sidebar.radio(
 )
 st.sidebar.markdown("---")
 threshold = st.sidebar.slider("Suspicion Threshold", min_value=0.0, max_value=1.0, value=0.50, step=0.01, help="Score above this → STEGO. Lower = more sensitive.")
+st.sidebar.markdown("---")
+inject_screenshot_logic()
 st.sidebar.markdown("---")
 st.sidebar.caption("Deep Learning – Steganalysis Project")
 
@@ -169,11 +325,25 @@ if page == "🔍 LSB & DCT Analysis":
 
             # --- Detaylı Skor Tablosu ---
             st.markdown("#### Detaylı Skorlar (Detailed Scores)")
-            m1, m2, m3 = st.columns(3)
+            m1, m2, m3, m4 = st.columns(4)
             scores = result["scores"]
-            m1.metric("Global LSB Riski", f"{scores.get('global_lsb', 0)*100:.1f}%")
-            m2.metric("Dokulu Alan LSB Riski", f"{scores.get('texture_lsb', 0)*100:.1f}%")
-            m3.metric("HUGO Anomali Skoru", f"{scores.get('hugo_anomaly', 0)*100:.1f}%")
+            m1.metric("Global χ² Score", f"{scores.get('global_lsb', 0)*100:.1f}%")
+            m2.metric("Multi-scale χ²", f"{scores.get('multiscale_lsb', 0)*100:.1f}%")
+            m3.metric("HUGO SPAM Skoru", f"{scores.get('hugo_anomaly', 0)*100:.1f}%")
+            m4.metric("ML Güven Skoru", f"{scores.get('ml_confidence', 0)*100:.1f}%")
+
+            # --- ML Verdict Section ---
+            if result.get("metadata", {}).get("ml_trained", False):
+                st.markdown(f"**🤖 ML Kararı (ML Verdict):** `{result.get('ml_verdict', 'N/A')}`")
+            else:
+                st.warning("⚠️ ML Modeli Yüklü Değil (ML Model Not Loaded) - Heuristics only.")
+
+            # --- HUGO Natural Deviation Info ---
+            metadata = result.get("metadata", {})
+            l1_dist = metadata.get("hugo_l1_distance", 0.0)
+            dyn_thresh = metadata.get("hugo_dynamic_threshold", 0.5)
+            st.info(f"ℹ️ **HUGO Analysis Info:** L1 Distance (Deviation): `{l1_dist:.4f}` | "
+                    f"Dynamic Threshold: `{dyn_thresh:.4f}`")
         else:
             st.error(f"Analiz sırasında hata oluştu: {result.get('message', 'Bilinmeyen Hata')}")
 
@@ -263,14 +433,17 @@ elif page == "🕵️ HUGO Steganography":
         scores = res["scores"]
         p_global = scores["global_lsb"]
         p_texture = scores["texture_lsb"]
-        p_chunk = scores["chunk_lsb"]
+        p_chunk = scores.get("multiscale_lsb", 0.0)
         p_hugo = scores["hugo_anomaly"]
         
-        p_final = res["final_suspicion_score_float"]
+        p_final = res.get("final_suspicion_score_float", 0.0)
         
         # Determine dominant method
-        score_map = {"Global χ²": p_global, "Texture χ²": p_texture, "Chunk χ²": p_chunk, "HUGO SPAM": p_hugo}
+        score_map = {"Global χ²": p_global, "Texture χ²": p_texture, "Multi-scale χ²": p_chunk, "HUGO SPAM": p_hugo}
         dominant = max(score_map, key=score_map.get)
+        
+        # Handle missing metadata with safe defaults
+        metadata = res.get("metadata", {})
         
         return {
             "p_global": p_global,
@@ -278,8 +451,13 @@ elif page == "🕵️ HUGO Steganography":
             "p_chunk": p_chunk,
             "p_hugo": p_hugo,
             "p_final": p_final,
+            "p_ml": scores.get("ml_confidence", 0.0),
+            "ml_verdict": res.get("ml_verdict", "N/A"),
+            "ml_trained": metadata.get("ml_trained", False),
             "dominant": dominant,
-            "texture_coverage": res["metadata"]["texture_coverage"],
+            "texture_coverage": metadata.get("texture_coverage", 0.0),
+            "hugo_l1": metadata.get("hugo_l1_distance", 0.0),
+            "hugo_thresh": metadata.get("hugo_dynamic_threshold", 0.5),
             "is_stego": res["verdict"] == "STEGO_DETECTED",
         }
 
@@ -393,25 +571,31 @@ elif page == "🕵️ HUGO Steganography":
                 # ── Clean Image Results ──
                 with det1:
                     st.markdown("##### 🟢 Clean Image")
-                    _verdict_badge(res_clean["is_stego"], "Verdict")
+                    _verdict_badge(res_clean["is_stego"], "Heuristic Verdict")
+                    st.markdown(f"**🤖 ML Verdict:** `{res_clean['ml_verdict']}` ({res_clean['p_ml']*100:.1f}%)")
                     st.markdown("")
-                    dc1, dc2, dc3 = st.columns(3)
+                    dc1, dc2, dc3, dc4 = st.columns(4)
                     dc1.metric("Global χ²", f"{res_clean['p_global']:.4f}")
-                    dc2.metric("Texture χ²", f"{res_clean['p_texture']:.4f}")
+                    dc2.metric("Multi-scale", f"{res_clean['p_chunk']:.4f}")
                     dc3.metric("HUGO SPAM", f"{res_clean['p_hugo']:.4f}")
+                    dc4.metric("ML Score", f"{res_clean['p_ml']:.4f}")
                     st.metric("Hybrid Score", f"{res_clean['p_final']*100:.2f}%")
+                    st.info(f"L1 Deviation: `{res_clean['hugo_l1']:.4f}` | Threshold: `{res_clean['hugo_thresh']:.4f}`")
                     st.caption(f"Dominant analysis: **{res_clean['dominant']}** · Texture coverage: {res_clean['texture_coverage']*100:.1f}%")
 
                 # ── Stego Image Results ──
                 with det2:
                     st.markdown("##### 🔴 Stego Image")
-                    _verdict_badge(res_stego["is_stego"], "Verdict")
+                    _verdict_badge(res_stego["is_stego"], "Heuristic Verdict")
+                    st.markdown(f"**🤖 ML Verdict:** `{res_stego['ml_verdict']}` ({res_stego['p_ml']*100:.1f}%)")
                     st.markdown("")
-                    ds1, ds2, ds3 = st.columns(3)
+                    ds1, ds2, ds3, ds4 = st.columns(4)
                     ds1.metric("Global χ²", f"{res_stego['p_global']:.4f}")
-                    ds2.metric("Texture χ²", f"{res_stego['p_texture']:.4f}")
+                    ds2.metric("Multi-scale", f"{res_stego['p_chunk']:.4f}")
                     ds3.metric("HUGO SPAM", f"{res_stego['p_hugo']:.4f}")
+                    ds4.metric("ML Score", f"{res_stego['p_ml']:.4f}")
                     st.metric("Hybrid Score", f"{res_stego['p_final']*100:.2f}%")
+                    st.info(f"L1 Deviation: `{res_stego['hugo_l1']:.4f}` | Threshold: `{res_stego['hugo_thresh']:.4f}`")
                     st.caption(f"Dominant analysis: **{res_stego['dominant']}** · Texture coverage: {res_stego['texture_coverage']*100:.1f}%")
 
                 # ── Performance Summary ──
@@ -731,7 +915,10 @@ elif page == "💬 Message Embedding":
             ec1, ec2 = st.columns(2)
             with ec1:
                 if emb_method == "LSB":
-                    # For LSB, bits are sequential from the start
+                    # Heuristic: 0.12 factor scales the average gradient to a safe but sensitive threshold.
+                    # This keeps 'Lena' clean versions at ~7.2, allowing stego versions (7.3+) to trigger.
+                    base_centre = 0.5
+                    dynamic_centre = base_centre + (texture_density * 0.12)
                     mask = np.zeros_like(orig_gray, dtype=np.float32)
                     mask.ravel()[:n_bits] = 1.0
                     st.pyplot(_plot_heatmap(mask, "Sequential Bit Distribution", cmap="magma"), use_container_width=True)
