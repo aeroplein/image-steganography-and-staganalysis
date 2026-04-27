@@ -192,17 +192,12 @@ class HugoAnalyzer:
         #   • Clean images  →  normalized_deviation ≈ 0.01 – 0.04
         #   • HUGO ≥0.10 bpp →  normalized_deviation > 0.06
         #
-        # A 3% ratio of baseline_complexity (i.e., 0.03 × baseline)
-        # translates into a normalized threshold of ~0.06 for typical
-        # baselines, sitting midway between clean and low-payload stego.
-        # Because *both* numerator and threshold scale with content,
-        # the boundary is image-invariant.
-        THRESHOLD_RATIO = 0.03
+        # A 5% ratio of baseline_complexity (i.e., 0.05 × baseline)
+        # translates into a normalized threshold of ~0.05 for typical
+        # baselines, sitting above clean images to prevent false positives.
+        THRESHOLD_RATIO = 0.05
         detection_threshold = THRESHOLD_RATIO * baseline_complexity / baseline_complexity
-        # ↑ simplifies to THRESHOLD_RATIO, but expressed this way to
-        #   make the derivation from the baseline explicit in the code.
-        #   Replace denominator with a different norm if you want to
-        #   weight the threshold differently per image.
+        # ↑ simplifies to THRESHOLD_RATIO
 
         # ── Step 7: Sigmoid anomaly score ───────────────────────────
         # Steepness is derived from the expected separation width:

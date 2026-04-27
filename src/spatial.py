@@ -43,7 +43,7 @@ class SpatialAnalyzer:
             pair_total = even_observed + odd_observed
 
             # skip value pairs with insufficient data to ensure Chi-Square validity
-            if pair_total < 5:
+            if pair_total < 10:
                 continue
 
             valid_pairs += 1
@@ -62,8 +62,8 @@ class SpatialAnalyzer:
         # Calculate p-value: probability that observed pairs fit the equalised model
         p_value = chi2.sf(chi_square_stats, degrees_of_freedom)
         
-        # Square root scaling to make low-payload embedding more visible in UI
-        suspicion = np.sqrt(p_value)
+        # Use direct p-value as suspicion score
+        suspicion = p_value
         return float(suspicion)
 
     def calculate_lsb_entropy(self, image_matrix):

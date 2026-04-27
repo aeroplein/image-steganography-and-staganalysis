@@ -10,14 +10,16 @@ class SteganalysisDetector:
     """
     Main controller class for image steganalysis.
 
-    Uses multi-scale adaptive chunking for LSB detection and ratio-based
-    HUGO SPAM analysis.  All parameters are derived from the input image;
-    there are no hard-coded magic numbers.
+    The ML model is the PRIMARY decision maker (89% test accuracy).
+    Heuristic analyses (χ², HUGO SPAM) are kept as supplementary evidence.
+    
+    Verdict logic:
+      - ML confidence ≥ 70% → STEGO_DETECTED (high probability)
+      - ML confidence < 70% → CLEAN_IMAGE
     """
 
-    def __init__(self, suspicion_threshold=0.95):
+    def __init__(self):
         self.spatial_analyzer = SpatialAnalyzer()
-        self.suspicion_threshold = suspicion_threshold
         self.hugo_analyzer = HugoAnalyzer()
         self.image_processor = ImageProcessor()
         
@@ -31,7 +33,7 @@ class SteganalysisDetector:
                 self.ml_model = None
 
     def run_detection(self, image_path):
-        """Loads an image and performs LSB anomaly detection."""
+        """Loads an image and performs steganalysis."""
         if not os.path.exists(image_path):
             return {"status": "error", "message": f"File not found: {image_path}"}
         
@@ -46,33 +48,12 @@ class SteganalysisDetector:
     def _derive_chunk_configs(n_pixels):
         """
         Derive multi-scale chunk configurations from the image size.
-
-        Instead of hard-coded chunk sizes, we express each scale as a
-        *fraction* of the total pixel count so that the analysis adapts
-        to any resolution.
-
-        Returns:
-            List of (chunk_size, overlap_ratio, weight) tuples, ordered
-            from finest (most sensitive) to coarsest (most robust).
-
-        Design:
-            ┌──────────┬──────────────┬─────────┬────────┐
-            │ Scale    │ Fraction     │ Overlap │ Weight │
-            ├──────────┼──────────────┼─────────┼────────┤
-            │ Fine     │ n / 128      │ 25 %    │ 1.2    │
-            │ Medium   │ n / 32       │ 15 %    │ 1.0    │
-            │ Coarse   │ n / 8        │ 10 %    │ 0.8    │
-            └──────────┴──────────────┴─────────┴────────┘
-        Overlap is higher at the fine scale so that localised embedding
-        cannot hide in chunk boundaries.  Weights favour the fine scale
-        because it is the most sensitive to low-payload embedding.
         """
         configs = []
-        # (divisor, overlap_ratio, weight)
         for divisor, overlap, weight in [(128, 0.25, 1.2),
                                           (32,  0.15, 1.0),
                                           (8,   0.10, 0.8)]:
-            cs = max(256, n_pixels // divisor)      # floor at 256 samples
+            cs = max(256, n_pixels // divisor)
             configs.append((cs, overlap, weight))
         return configs
 
@@ -117,26 +98,13 @@ class SteganalysisDetector:
         """
         Performs steganalysis on a numpy array (RGB or Grayscale).
 
-        Pipeline
-        ────────
-        1. **Global χ²** – full-channel histogram PoV test.
-        2. **Multi-scale χ²** – overlapping windows at 3 derived scales
-           with 95th-percentile aggregation per scale.
-        3. **Texture-region χ²** – PoV test restricted to high-gradient
-           pixels (where LSB embedding is hardest to see visually but
-           still statistically detectable).
-        4. **HUGO SPAM** – ratio-based Virtual-Clean deviation.
-
-        The final suspicion score is the *maximum* across all four
-        sub-scores — a single strongly positive signal is enough to
-        raise the alarm.
+        The ML model probability is the PRIMARY decision maker.
+        Heuristic scores are supplementary evidence only.
         """
         is_rgb = len(image.shape) == 3 and image.shape[2] == 3
 
         # Derive chunk configs from the image's own pixel count
-        n_pixels_per_channel = (
-            image.shape[0] * image.shape[1]
-        )
+        n_pixels_per_channel = image.shape[0] * image.shape[1]
         chunk_configs = self._derive_chunk_configs(n_pixels_per_channel)
 
         score_global_lsb = 0.0
@@ -172,7 +140,7 @@ class SteganalysisDetector:
             )
             score_multiscale_lsb = s_ms
 
-        # ── Texture-region analysis (always grayscale) ──────────────
+        # ── Texture-region analysis ──────────────────────────────
         texture_mask = self.image_processor.generate_texture_mask(
             image_gray, threshold=15.0
         )
@@ -191,37 +159,37 @@ class SteganalysisDetector:
         else:
             score_texture_lsb = 0.0
 
-        # ── HUGO SPAM analysis (always grayscale) ───────────────────
+        # ── HUGO SPAM analysis ───────────────────────────────────
         hugo_result = self.hugo_analyzer.detect_hugo_artifacts(image_gray)
         score_hugo = float(hugo_result["anomaly_score"])
 
-        # ── Aggregate ───────────────────────────────────────────────
-        final_suspicion_score = max(
-            score_global_lsb,
-            score_texture_lsb,
-            score_multiscale_lsb,
-            score_hugo,
-        )
-        is_stego = final_suspicion_score > self.suspicion_threshold
-
-        # ── ML Inference ────────────────────────────────────────────
-        ml_verdict = "N/A (Model Missing)"
+        # ── ML Inference (PRIMARY decision maker) ────────────────
         ml_confidence = 0.0
+        ml_verdict = "N/A (Model Missing)"
         
         if include_ml and self.ml_model:
             try:
                 from .feature_extractor import FeatureExtractor
                 fe = FeatureExtractor()
-                # We can reuse the detector in FeatureExtractor or pass self to it
-                # For simplicity, we'll re-extract to keep modules decoupled
                 features = fe.extract_features(image).reshape(1, -1)
+                features = np.nan_to_num(features, nan=0.0, posinf=1e6, neginf=-1e6)
                 
-                # Predict probability
                 probs = self.ml_model.predict_proba(features)[0]
-                ml_confidence = float(probs[1]) # Probability of label 1 (Stego)
-                ml_verdict = "STEGO_DETECTED" if ml_confidence > 0.5 else "CLEAN_IMAGE"
-            except:
+                ml_confidence = float(probs[1])  # Probability of Stego
+                ml_verdict = "STEGO_DETECTED" if ml_confidence >= 0.70 else "CLEAN_IMAGE"
+            except Exception:
                 pass
+
+        # ── Final verdict: ML-driven ─────────────────────────────
+        # ML model is the primary decision maker
+        if self.ml_model and include_ml:
+            final_score = ml_confidence
+            verdict = ml_verdict
+        else:
+            # Fallback to heuristics if no ML model
+            final_score = max(score_global_lsb, score_texture_lsb, 
+                            score_multiscale_lsb, score_hugo)
+            verdict = "STEGO_DETECTED" if final_score >= 0.70 else "CLEAN_IMAGE"
 
         multiscale_rounded = round(score_multiscale_lsb, 4)
 
@@ -235,9 +203,10 @@ class SteganalysisDetector:
                 "hugo_anomaly": round(float(score_hugo), 4),
                 "ml_confidence": round(ml_confidence, 4)
             },
-            "final_suspicion_score": f"{round(final_suspicion_score * 100, 2)}%",
-            "final_suspicion_score_float": final_suspicion_score,
-            "verdict": "STEGO_DETECTED" if is_stego else "CLEAN_IMAGE",
+            "stego_probability": round(final_score * 100, 2),
+            "final_suspicion_score": f"{round(final_score * 100, 2)}%",
+            "final_suspicion_score_float": final_score,
+            "verdict": verdict,
             "ml_verdict": ml_verdict,
             "metadata": {
                 "texture_coverage": texture_coverage,

@@ -71,55 +71,6 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# ───────────────────────── screenshot mode ───────────────────────
-st.sidebar.markdown("---")
-screenshot_mode = st.sidebar.toggle("📸 Enable Screenshot Mode (Dev Mode)", value=False, help="Unrolls the app layout for full-page browser extensions.")
-
-if screenshot_mode:
-    st.markdown("""
-        <style>
-            /* 1. Unroll the app tree for full height */
-            html, body, [data-testid="stApp"], [data-testid="stAppViewContainer"], 
-            [data-testid="stAppViewMain"], .main, .block-container {
-                height: auto !important;
-                min-height: 100vh !important;
-                overflow: visible !important;
-                display: block !important;
-            }
-
-            /* 2. Fix Metric Card Truncation */
-            [data-testid="stMetricValue"] {
-                font-size: 1.5rem !important;
-                white-space: normal !important;
-            }
-            [data-testid="stMetric"] {
-                width: auto !important;
-                min-width: 180px !important;
-                height: auto !important;
-            }
-
-            /* 3. Prevent overlapping text in titles and columns */
-            .section-header, h1, h2, h3 {
-                margin-top: 40px !important;
-                margin-bottom: 20px !important;
-            }
-            [data-testid="column"] {
-                min-width: 300px !important;
-                margin-bottom: 20px !important;
-            }
-
-            /* 4. Ensure charts have enough space to render */
-            .stPlotlyChart, .stElementContainer {
-                margin-bottom: 50px !important;
-            }
-
-            /* 5. Hide fixed UI elements */
-            header, [data-testid="stHeader"], [data-testid="stToolbar"] {
-                display: none !important;
-            }
-        </style>
-    """, unsafe_allow_html=True)
-
 # ───────────────────────── global helpers ──────────────────────
 def _plot_heatmap(data: np.ndarray, title: str, cmap: str = "inferno", log_scale: bool = False):
     """Shared helper to plot a heatmap (distortion or texture)."""
@@ -156,109 +107,6 @@ def _verdict_badge(is_stego: bool, label: str):
     icon = "🚨 STEGO DETECTED" if is_stego else "✅ CLEAN IMAGE"
     st.markdown(f'<div class="{cls}">{label}: {icon}</div>', unsafe_allow_html=True)
 
-def inject_screenshot_logic():
-    """Injects html2canvas and a styled button into the sidebar."""
-    html_code = """
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html-to-image/1.11.11/html-to-image.min.js"></script>
-    <style>
-        .capture-container {
-            margin-top: 10px;
-            padding: 5px;
-            text-align: center;
-        }
-        .capture-btn {
-            background: linear-gradient(135deg, #a78bfa 0%, #8b5cf6 100%);
-            color: white;
-            border: none;
-            padding: 10px 16px;
-            border-radius: 8px;
-            cursor: pointer;
-            font-weight: 600;
-            font-family: 'Source Sans Pro', sans-serif;
-            width: 100%;
-            transition: all 0.3s ease;
-            box-shadow: 0 4px 12px rgba(139, 92, 246, 0.3);
-            font-size: 14px;
-        }
-        .capture-btn:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 6px 16px rgba(139, 92, 246, 0.4);
-            filter: brightness(1.1);
-        }
-    </style>
-    <div class="capture-container">
-        <button class="capture-btn" id="cap-btn">📸 Capture Full PNG Report</button>
-    </div>
-    <script>
-    setTimeout(() => {
-        const btn = document.getElementById('cap-btn');
-        if (!btn) return;
-
-        btn.addEventListener('click', async () => {
-            if (typeof htmlToImage === 'undefined') {
-                alert('Engine loading... please wait.');
-                return;
-            }
-
-            btn.innerText = '⌛ HYDRATING & RENDERING...';
-            btn.disabled = true;
-
-            try {
-                const parentWin = window.parent;
-                const parentDoc = parentWin.document;
-                
-                // 1. "Wake up" all components by scrolling to the bottom and back
-                parentWin.scrollTo(0, parentDoc.body.scrollHeight);
-                await new Promise(r => setTimeout(r, 500));
-                parentWin.scrollTo(0, 0);
-                await new Promise(r => setTimeout(r, 300));
-
-                const target = parentDoc.querySelector('[data-testid="stAppViewMain"]') || parentDoc.querySelector('.stApp');
-                
-                // 2. Measure the ABSOLUTE maximum height
-                const fullHeight = Math.max(
-                    target.scrollHeight,
-                    parentDoc.documentElement.scrollHeight,
-                    parentDoc.body.scrollHeight
-                );
-
-                const dataUrl = await htmlToImage.toPng(target, {
-                    backgroundColor: '#0f0c29',
-                    width: target.clientWidth,
-                    height: fullHeight,
-                    style: {
-                        overflow: 'visible',
-                        height: fullHeight + 'px',
-                        width: target.clientWidth + 'px',
-                        margin: '0',
-                        padding: '0'
-                    },
-                    filter: (node) => {
-                        // Hide fixed toolbars and widgets that might float/clip
-                        if (node.dataset && node.dataset.testid === 'stToolbar') return false;
-                        if (node.tagName === 'BUTTON' && node.id !== 'cap-btn') return true;
-                        return true;
-                    },
-                    pixelRatio: 2
-                });
-
-                const link = document.createElement('a');
-                link.download = `StegoDetector_FullReport.png`;
-                link.href = dataUrl;
-                link.click();
-                
-            } catch (err) {
-                console.error(err);
-                alert('Capture Error: ' + err.message);
-            } finally {
-                btn.innerText = '📸 Capture Full PNG Report';
-                btn.disabled = false;
-            }
-        });
-    }, 1000);
-    </script>
-    """
-    components.html(html_code, height=70)
 
 # ───────────────────────── sidebar nav ─────────────────────────
 st.sidebar.title("🔐 StegoDetector")
@@ -270,10 +118,6 @@ page = st.sidebar.radio(
     ["🔍 LSB & DCT Analysis", "🕵️ HUGO Steganography", "💬 Message Embedding", "🤖 Model Training"],
     index=0,
 )
-st.sidebar.markdown("---")
-threshold = st.sidebar.slider("Suspicion Threshold", min_value=0.0, max_value=1.0, value=0.50, step=0.01, help="Score above this → STEGO. Lower = more sensitive.")
-st.sidebar.markdown("---")
-inject_screenshot_logic()
 st.sidebar.markdown("---")
 st.sidebar.caption("Deep Learning – Steganalysis Project")
 
@@ -304,7 +148,7 @@ if page == "🔍 LSB & DCT Analysis":
 
         with st.spinner("Analiz ediliyor... (Analyzing...)"):
             # --- Analiz Motorunu Çalıştırma ---
-            detector = SteganalysisDetector(suspicion_threshold=threshold)
+            detector = SteganalysisDetector()
             result = detector.run_detection(temp_path)
 
         # Geçici dosyayı temizle
@@ -403,11 +247,12 @@ elif page == "🕵️ HUGO Steganography":
         rgb = np.array(pil_img.convert("RGB"))
         return cv2.cvtColor(rgb, cv2.COLOR_RGB2GRAY)
 
-    def hugo_embed(gray: np.ndarray, payload_rate: float):
+    def hugo_embed(rgb_array: np.ndarray, payload_rate: float):
         """
-        Run HUGO STC-simulation embedding.
-        Returns (stego_gray, embed_results_dict).
+        Run HUGO STC-simulation embedding on the Green channel.
+        Returns (stego_rgb, embed_results_dict).
         """
+        gray = cv2.cvtColor(rgb_array, cv2.COLOR_RGB2GRAY)
         result = hugo.simulate_stc_embedding(gray, payload_rate)
         prob_map = result["embedding_probability_map"]
 
@@ -415,18 +260,19 @@ elif page == "🕵️ HUGO Steganography":
         rng = np.random.default_rng(42)
         flip_mask = rng.random(gray.shape) < prob_map
 
-        stego = gray.copy().astype(np.int16)
+        stego_rgb = rgb_array.copy()
+        green = stego_rgb[:, :, 1].astype(np.int16)
         # randomly +1 or -1
-        direction = rng.choice([-1, 1], size=gray.shape)
-        stego[flip_mask] += direction[flip_mask]
-        stego = np.clip(stego, 0, 255).astype(np.uint8)
+        direction = rng.choice([-1, 1], size=green.shape)
+        green[flip_mask] += direction[flip_mask]
+        stego_rgb[:, :, 1] = np.clip(green, 0, 255).astype(np.uint8)
 
-        return stego, result
+        return stego_rgb, result
 
-    def run_full_detection(gray: np.ndarray) -> dict:
+    def run_full_detection(image: np.ndarray) -> dict:
         """Run all detectors and return a results dict."""
-        detector = SteganalysisDetector(suspicion_threshold=0.95)
-        res = detector.run_detection_from_array(gray)
+        detector = SteganalysisDetector()
+        res = detector.run_detection_from_array(image)
         
         scores = res["scores"]
         p_global = scores["global_lsb"]
@@ -475,7 +321,8 @@ elif page == "🕵️ HUGO Steganography":
         if pil_img.mode != "RGB":
             pil_img = pil_img.convert("RGB")
 
-        gray_clean = pil_to_gray(pil_img)
+        rgb_clean = np.array(pil_img)
+        gray_clean = cv2.cvtColor(rgb_clean, cv2.COLOR_RGB2GRAY)
 
         # ── Step 2: Configure & Embed ────────────────────────────
         st.markdown('<div class="section-header">⚙️ Step 2 – Configure HUGO Embedding</div>', unsafe_allow_html=True)
@@ -499,20 +346,22 @@ elif page == "🕵️ HUGO Steganography":
 
         if st.button("🔒 Embed with HUGO", type="primary", use_container_width=True):
             with st.spinner("Computing HUGO distortion map & STC embedding …"):
-                stego_gray, embed_result = hugo_embed(gray_clean, payload_rate)
+                stego_rgb, embed_result = hugo_embed(rgb_clean, payload_rate)
                 rho = hugo.compute_distortion_map(gray_clean)
 
             # store in session
-            st.session_state["stego_gray"] = stego_gray
+            st.session_state["stego_rgb"] = stego_rgb
             st.session_state["embed_result"] = embed_result
+            st.session_state["rgb_clean"] = rgb_clean
             st.session_state["gray_clean"] = gray_clean
             st.session_state["rho"] = rho
             st.session_state["pil_img"] = pil_img
 
         # ── Step 3: Show Embedding Results ───────────────────────
-        if "stego_gray" in st.session_state:
-            stego_gray = st.session_state["stego_gray"]
+        if "stego_rgb" in st.session_state:
+            stego_rgb = st.session_state["stego_rgb"]
             embed_result = st.session_state["embed_result"]
+            rgb_clean = st.session_state["rgb_clean"]
             gray_clean = st.session_state["gray_clean"]
             rho = st.session_state["rho"]
             pil_img = st.session_state["pil_img"]
@@ -524,7 +373,7 @@ elif page == "🕵️ HUGO Steganography":
             em1.metric("Payload Rate", f"{embed_result['payload_bpp']:.2f} bpp")
             em2.metric("Expected Changes", f"{embed_result['total_expected_changed']:,.0f}")
             em3.metric("Total Distortion", f"{embed_result['total_distortion']:,.1f}")
-            actual_changes = int(np.sum(gray_clean != stego_gray))
+            actual_changes = int(np.sum(rgb_clean[:,:,1] != stego_rgb[:,:,1]))
             em4.metric("Actual Flipped Pixels", f"{actual_changes:,}")
 
             # visual comparison
@@ -535,10 +384,10 @@ elif page == "🕵️ HUGO Steganography":
                 st.image(pil_img, use_container_width=True)
             with vc2:
                 st.markdown("**Stego Image**")
-                st.image(stego_gray, use_container_width=True, clamp=True)
+                st.image(stego_rgb, use_container_width=True, clamp=True)
             with vc3:
                 st.markdown("**Pixel Difference (×50)**")
-                st.pyplot(_plot_diff(gray_clean, stego_gray), use_container_width=True)
+                st.pyplot(_plot_diff(rgb_clean[:,:,1], stego_rgb[:,:,1]), use_container_width=True)
 
             # HUGO maps
             st.markdown("#### 🗺️ HUGO Analysis Maps")
@@ -553,9 +402,9 @@ elif page == "🕵️ HUGO Steganography":
 
             if st.button("🔍 Run Detection on Both Images", type="primary", use_container_width=True):
                 with st.spinner("Analyzing clean image …"):
-                    res_clean = run_full_detection(gray_clean)
+                    res_clean = run_full_detection(rgb_clean)
                 with st.spinner("Analyzing stego image …"):
-                    res_stego = run_full_detection(stego_gray)
+                    res_stego = run_full_detection(stego_rgb)
 
                 st.session_state["res_clean"] = res_clean
                 st.session_state["res_stego"] = res_stego
@@ -632,7 +481,6 @@ elif page == "🕵️ HUGO Steganography":
                 w = 0.35
                 bars1 = ax_bar.bar(x - w/2, clean_vals, w, label="Clean", color="#6ee7b7", edgecolor="#064e3b")
                 bars2 = ax_bar.bar(x + w/2, stego_vals, w, label="Stego", color="#fca5a5", edgecolor="#7f1d1d")
-                ax_bar.axhline(threshold, color="#facc15", ls="--", lw=1, label=f"Threshold ({threshold})")
                 ax_bar.set_xticks(x)
                 ax_bar.set_xticklabels(labels, color="#e0e0e0")
                 ax_bar.set_ylim(0, 1.05)
@@ -755,10 +603,10 @@ elif page == "💬 Message Embedding":
         all_bits = flat[sorted_idx[:total_bits]] & 1
         return _bits_to_msg(all_bits)
 
-    def _run_detection_simple(gray: np.ndarray, current_threshold: float) -> dict:
+    def _run_detection_simple(image: np.ndarray) -> dict:
         """Lightweight detection for the embedding page."""
-        detector = SteganalysisDetector(suspicion_threshold=current_threshold)
-        res = detector.run_detection_from_array(gray)
+        detector = SteganalysisDetector()
+        res = detector.run_detection_from_array(image)
         scores = res["scores"]
         
         return {
@@ -787,7 +635,9 @@ elif page == "💬 Message Embedding":
             pil_embed = pil_embed.convert("RGB")
 
         embed_array = np.array(pil_embed)
-        embed_gray = cv2.cvtColor(embed_array, cv2.COLOR_RGB2GRAY)
+        # We extract the Green channel for embedding to simulate realistic steganography
+        # and preserve cross-channel ML features.
+        embed_green = embed_array[:, :, 1].copy()
 
         st.image(pil_embed, caption=f"Uploaded: {embed_array.shape[1]}×{embed_array.shape[0]} px", width=350)
 
@@ -832,7 +682,7 @@ elif page == "💬 Message Embedding":
 
         if secret_msg:
             msg_bits = len(_msg_to_bits(secret_msg))
-            capacity = embed_gray.size
+            capacity = embed_green.size
             st.caption(
                 f"Message size: **{len(secret_msg.encode('utf-8'))} bytes** "
                 f"({msg_bits} bits) · Image capacity: **{capacity:,}** pixels "
@@ -849,29 +699,37 @@ elif page == "💬 Message Embedding":
                 try:
                     if method == "LSB (Classic)":
                         with st.spinner("Embedding with LSB …"):
-                            stego_gray_result, n_bits = embed_lsb_manual(embed_gray, secret_msg)
-                            stego_pil = Image.fromarray(stego_gray_result, mode="L")
+                            stego_g_result, n_bits = embed_lsb_manual(embed_green, secret_msg)
+                            
+                            stego_rgb = embed_array.copy()
+                            stego_rgb[:, :, 1] = stego_g_result
+                            stego_pil = Image.fromarray(stego_rgb)
 
                         st.session_state["emb_stego_pil"] = stego_pil
-                        st.session_state["emb_stego_gray"] = stego_gray_result
+                        st.session_state["emb_stego_green"] = stego_g_result
+                        st.session_state["emb_stego_rgb"] = stego_rgb
                         st.session_state["emb_n_bits"] = n_bits
                         st.session_state["emb_method"] = "LSB"
-                        st.session_state["emb_original_gray"] = embed_gray
+                        st.session_state["emb_original_green"] = embed_green
                         st.session_state["emb_original_pil"] = pil_embed
                         st.session_state["emb_original_arr"] = embed_array
                         st.session_state["emb_msg"] = secret_msg
 
                     else:  # HUGO
                         with st.spinner("Computing HUGO distortion map & embedding …"):
-                            stego_g, n_bits, rho, _ = embed_hugo_message(embed_gray, secret_msg)
-                            stego_pil = Image.fromarray(stego_g)
+                            stego_g, n_bits, rho, _ = embed_hugo_message(embed_green, secret_msg)
+                            
+                            stego_rgb = embed_array.copy()
+                            stego_rgb[:, :, 1] = stego_g
+                            stego_pil = Image.fromarray(stego_rgb)
 
                         st.session_state["emb_stego_pil"] = stego_pil
-                        st.session_state["emb_stego_gray"] = stego_g
+                        st.session_state["emb_stego_green"] = stego_g
+                        st.session_state["emb_stego_rgb"] = stego_rgb
                         st.session_state["emb_n_bits"] = n_bits
                         st.session_state["emb_method"] = "HUGO"
                         st.session_state["emb_rho"] = rho
-                        st.session_state["emb_original_gray"] = embed_gray
+                        st.session_state["emb_original_green"] = embed_green
                         st.session_state["emb_original_pil"] = pil_embed
                         st.session_state["emb_original_arr"] = embed_array
                         st.session_state["emb_msg"] = secret_msg
@@ -882,10 +740,11 @@ elif page == "💬 Message Embedding":
         # ── Step 4: Results ──────────────────────────────────────
         if "emb_stego_pil" in st.session_state:
             stego_pil = st.session_state["emb_stego_pil"]
-            stego_gray_res = st.session_state["emb_stego_gray"]
+            stego_g_res = st.session_state["emb_stego_green"]
+            stego_rgb_res = st.session_state["emb_stego_rgb"]
             n_bits = st.session_state["emb_n_bits"]
             emb_method = st.session_state["emb_method"]
-            orig_gray = st.session_state["emb_original_gray"]
+            orig_green = st.session_state["emb_original_green"]
             orig_pil = st.session_state["emb_original_pil"]
             orig_arr = st.session_state["emb_original_arr"]
             original_msg = st.session_state["emb_msg"]
@@ -896,7 +755,7 @@ elif page == "💬 Message Embedding":
             rm1, rm2, rm3 = st.columns(3)
             rm1.metric("Method", emb_method)
             rm2.metric("Bits Embedded", f"{n_bits:,}")
-            changed_px = int(np.sum(orig_gray != stego_gray_res))
+            changed_px = int(np.sum(orig_green != stego_g_res))
             rm3.metric("Pixels Changed", f"{changed_px:,}")
 
             # side-by-side images
@@ -913,22 +772,19 @@ elif page == "💬 Message Embedding":
             ec1, ec2 = st.columns(2)
             with ec1:
                 if emb_method == "LSB":
-                    # Heuristic: 0.12 factor scales the average gradient to a safe but sensitive threshold.
-                    # This keeps 'Lena' clean versions at ~7.2, allowing stego versions (7.3+) to trigger.
-                    base_centre = 0.5
-                    dynamic_centre = base_centre + (texture_density * 0.12)
-                    mask = np.zeros_like(orig_gray, dtype=np.float32)
+
+                    mask = np.zeros_like(orig_green, dtype=np.float32)
                     mask.ravel()[:n_bits] = 1.0
                     st.pyplot(_plot_heatmap(mask, "Sequential Bit Distribution", cmap="magma"), use_container_width=True)
                 else: # HUGO
                     # Show where bits were actually placed (estimated change map or probability map)
                     hugo_temp = HugoAnalyzer()
-                    rho = hugo_temp.compute_distortion_map(orig_gray)
+                    rho = hugo_temp.compute_distortion_map(orig_green)
                     st.pyplot(_plot_heatmap(rho, "HUGO Adaptive Cost Map", cmap="inferno", log_scale=True), use_container_width=True)
             
             with ec2:
-                # Amplified pixel difference
-                diff = np.abs(orig_gray.astype(np.int16) - stego_gray_res.astype(np.int16)).astype(np.uint8)
+                # Amplified pixel difference (Green channel)
+                diff = np.abs(orig_green.astype(np.int16) - stego_g_res.astype(np.int16)).astype(np.uint8)
                 fig_d, ax_d = plt.subplots(figsize=(7, 3))
                 im_d = ax_d.imshow(diff * 80, cmap="hot")
                 ax_d.set_title("Amplified Difference (×80)", fontsize=10)
@@ -955,12 +811,12 @@ elif page == "💬 Message Embedding":
             if st.button("🔓 Extract Hidden Message", use_container_width=True):
                 with st.spinner("Extracting …"):
                     if emb_method == "LSB":
-                        if "emb_original_gray" in st.session_state:
-                            extracted = extract_lsb_manual(stego_gray_res)
+                        if "emb_original_green" in st.session_state:
+                            extracted = extract_lsb_manual(stego_g_res)
                         else:
                             extracted = "[Cannot extract – original data missing]"
                     else:  # HUGO
-                        extracted = extract_hugo_message(stego_gray_res, orig_gray)
+                        extracted = extract_hugo_message(stego_g_res, orig_green)
 
                 st.session_state["emb_extracted"] = extracted
 
@@ -986,8 +842,8 @@ elif page == "💬 Message Embedding":
 
             if st.button("🔍 Run Detection", type="primary", use_container_width=True, key="detect_embed"):
                 with st.spinner("Running detection …"):
-                    det_clean = _run_detection_simple(orig_gray, threshold)
-                    det_stego = _run_detection_simple(stego_gray_res, threshold)
+                    det_clean = _run_detection_simple(orig_arr)
+                    det_stego = _run_detection_simple(stego_rgb_res)
                 st.session_state["emb_det_clean"] = det_clean
                 st.session_state["emb_det_stego"] = det_stego
 
@@ -1025,7 +881,6 @@ elif page == "💬 Message Embedding":
                 wb = 0.35
                 ax_b.bar(xb - wb/2, c_vals, wb, label="Clean", color="#6ee7b7", edgecolor="#064e3b")
                 ax_b.bar(xb + wb/2, s_vals, wb, label="Stego", color="#fca5a5", edgecolor="#7f1d1d")
-                ax_b.axhline(threshold, color="#facc15", ls="--", lw=1, label=f"Threshold ({threshold})")
                 ax_b.set_xticks(xb)
                 ax_b.set_xticklabels(labels_b, color="#e0e0e0")
                 ax_b.set_ylim(0, 1.05)
