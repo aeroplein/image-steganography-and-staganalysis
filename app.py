@@ -12,12 +12,10 @@ import cv2
 from stepic import encode as stepic_encode, decode as stepic_decode
 import streamlit.components.v1 as components
 
-# Ensure src is in python path to import SteganalysisDetector
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), 'src'))
-from detector import SteganalysisDetector
-from hugo import HugoAnalyzer
-from spatial import SpatialAnalyzer
-from image_processor import ImageProcessor
+from src.detector import SteganalysisDetector
+from src.hugo import HugoAnalyzer
+from src.spatial import SpatialAnalyzer
+from src.image_processor import ImageProcessor
 
 # ───────────────────────── page config ─────────────────────────
 st.set_page_config("StegoDetector", page_icon="🔐", layout="wide", initial_sidebar_state="expanded")
