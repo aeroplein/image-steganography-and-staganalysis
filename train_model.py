@@ -51,7 +51,9 @@ def train_stego_detector():
     
     def prepare_data(names_list, augment=False):
         X, y = [], []
-        for name in names_list:
+        total = len(names_list)
+        for i, name in enumerate(names_list):
+            print(f"\r   Progress: {i+1}/{total} base images processed...", end="")
             # Add Clean
             img = processor.read_image(base_images[name]['clean'])
             X.append(extractor.extract_features(img))
@@ -69,7 +71,9 @@ def train_stego_detector():
             img = processor.read_image(base_images[name]['hugo'])
             X.append(extractor.extract_features(img))
             y.append(1)
+        print() # New line after progress
         return np.array(X), np.array(y)
+
 
     print("\n🔨 Preparing Training Set (with augmentation)...")
     X_train, y_train = prepare_data(train_bases, augment=True)
