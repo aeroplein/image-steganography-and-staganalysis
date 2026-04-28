@@ -159,9 +159,42 @@ class SteganalysisDetector:
         else:
             score_texture_lsb = 0.0
 
-        # ── HUGO SPAM analysis ───────────────────────────────────
-        hugo_result = self.hugo_analyzer.detect_hugo_artifacts(image_gray)
-        score_hugo = float(hugo_result["anomaly_score"])
+        # ── HUGO SPAM analysis (HARDENED: RGB Consensus) ──────────
+        if is_rgb:
+            # Coincidence Test: Check deviation across all channels
+            hugo_results = [self.hugo_analyzer.detect_hugo_artifacts(image[:, :, c]) for c in range(3)]
+            
+            # The Green channel is the primary target
+            g_result = hugo_results[1]
+            hugo_result = g_result # For metadata compatibility
+            
+            # Consensus: If all 3 channels show high deviation, it's likely natural sensor noise.
+            # If G is significantly higher than the average of R/B, it's targeted steganography.
+            r_dev = hugo_results[0]["normalized_deviation"]
+            g_dev = hugo_results[1]["normalized_deviation"]
+            b_dev = hugo_results[2]["normalized_deviation"]
+            
+            rb_avg = (r_dev + b_dev) / 2.0
+            
+            # Hardening Adjustment:
+            # If deviation is uniform across RGB, we reduce suspicion.
+            if abs(g_dev - rb_avg) < 0.005:
+                consensus_multiplier = 0.5 # Likely natural noise
+            else:
+                consensus_multiplier = 1.0 # Targeted signal
+                
+            # Dynamic Thresholding: Adjust boundary based on texture coverage
+            # High-texture images need a higher threshold to avoid structural leakage.
+            dynamic_hugo_threshold = 0.05 + (texture_coverage * 0.1)
+            
+            # Sigmoid adjustment with dynamic threshold
+            separation = dynamic_hugo_threshold * 0.5
+            score_hugo = 1.0 / (1.0 + np.exp(-(1.0/separation) * (g_dev - dynamic_hugo_threshold)))
+            score_hugo *= consensus_multiplier
+        else:
+            hugo_result = self.hugo_analyzer.detect_hugo_artifacts(image_gray)
+            score_hugo = float(hugo_result["anomaly_score"])
+            dynamic_hugo_threshold = 0.05
 
         # ── ML Inference (PRIMARY decision maker) ────────────────
         ml_confidence = 0.0
@@ -213,7 +246,7 @@ class SteganalysisDetector:
                 "hugo_l1_distance": hugo_result.get("symmetry_deviation", 0.0),
                 "hugo_normalized_dev": hugo_result.get("normalized_deviation", 0.0),
                 "hugo_baseline": hugo_result.get("baseline_complexity", 1.0),
-                "hugo_dynamic_threshold": hugo_result.get("detection_threshold", 0.03),
+                "hugo_dynamic_threshold": dynamic_hugo_threshold,
                 "lsb_scales": lsb_scales,
                 "ml_trained": self.ml_model is not None
             },

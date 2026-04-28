@@ -58,6 +58,14 @@ st.markdown("""
         color: #fca5a5;
         box-shadow: 0 0 18px rgba(239,68,68,.25);
     }
+    .verdict-suspicious {
+        background: linear-gradient(135deg, #92400e 0%, #b45309 100%);
+        border: 1px solid #fbbf24;
+        border-radius: 10px; padding: 12px 24px;
+        text-align: center; font-weight: 700; font-size: 1.15rem;
+        color: #fde68a;
+        box-shadow: 0 0 18px rgba(251,191,36,.25);
+    }
 
     /* ── section headers ── */
     .section-header {
@@ -102,9 +110,20 @@ def _plot_diff(clean: np.ndarray, stego: np.ndarray):
     ax.title.set_color("#e0e0e0")
     return fig
 
-def _verdict_badge(is_stego: bool, label: str):
-    cls = "verdict-stego" if is_stego else "verdict-clean"
-    icon = "🚨 STEGO DETECTED" if is_stego else "✅ CLEAN IMAGE"
+def _verdict_badge(is_stego: bool, label: str, score: float = None):
+    # If score is provided, use soft-thresholding (50-70% range for Suspicious)
+    if score is not None:
+        if score >= 0.70:
+            cls, icon = "verdict-stego", "🚨 STEGO DETECTED"
+        elif score >= 0.50:
+            cls, icon = "verdict-suspicious", "⚠️ SUSPICIOUS / LIKELY STEGO"
+        else:
+            cls, icon = "verdict-clean", "✅ CLEAN IMAGE"
+    else:
+        # Legacy binary mode
+        cls = "verdict-stego" if is_stego else "verdict-clean"
+        icon = "🚨 STEGO DETECTED" if is_stego else "✅ CLEAN IMAGE"
+    
     st.markdown(f'<div class="{cls}">{label}: {icon}</div>', unsafe_allow_html=True)
 
 def calculate_psnr_mse(original, restored):
@@ -175,10 +194,12 @@ if page == "🔍 LSB & DCT Analysis":
 
             # --- Detaylı Skor Tablosu ---
             st.markdown("#### Detaylı Skorlar (Detailed Scores)")
-            m1, m2, m3, m4 = st.columns(4)
-            scores = result["scores"]
+            # Row 1
+            m1, m2 = st.columns(2)
             m1.metric("Global χ² Score", f"{scores.get('global_lsb', 0)*100:.1f}%")
             m2.metric("Multi-scale χ²", f"{scores.get('multiscale_lsb', 0)*100:.1f}%")
+            # Row 2
+            m3, m4 = st.columns(2)
             m3.metric("HUGO SPAM Skoru", f"{scores.get('hugo_anomaly', 0)*100:.1f}%")
             m4.metric("ML Güven Skoru", f"{scores.get('ml_confidence', 0)*100:.1f}%")
 
@@ -203,9 +224,8 @@ if page == "🔍 LSB & DCT Analysis":
                     "to reveal the hidden stego-grit."
                 )
                 
-                # Image processing logic
-                # image_matrix is the np.array of the original image
-                restored_np = cv2.medianBlur(image_matrix, 5)
+                # Image processing logic (Using the new hardened Guided Filter)
+                restored_np = detector.hugo_analyzer._guided_filter(image_matrix, image_matrix)
                 residual_np = cv2.absdiff(image_matrix, restored_np)
                 residual_gray = cv2.cvtColor(residual_np, cv2.COLOR_RGB2GRAY)
                 clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8,8))
@@ -460,9 +480,12 @@ elif page == "🕵️ HUGO Steganography":
                     _verdict_badge(res_clean["is_stego"], "Heuristic Verdict")
                     st.markdown(f"**🤖 ML Verdict:** `{res_clean['ml_verdict']}` ({res_clean['p_ml']*100:.1f}%)")
                     st.markdown("")
-                    dc1, dc2, dc3, dc4 = st.columns(4)
+                    # Row 1
+                    dc1, dc2 = st.columns(2)
                     dc1.metric("Global χ²", f"{res_clean['p_global']:.4f}")
                     dc2.metric("Multi-scale", f"{res_clean['p_chunk']:.4f}")
+                    # Row 2
+                    dc3, dc4 = st.columns(2)
                     dc3.metric("HUGO SPAM", f"{res_clean['p_hugo']:.4f}")
                     dc4.metric("ML Score", f"{res_clean['p_ml']:.4f}")
                     st.metric("Hybrid Score", f"{res_clean['p_final']*100:.2f}%")
@@ -475,9 +498,12 @@ elif page == "🕵️ HUGO Steganography":
                     _verdict_badge(res_stego["is_stego"], "Heuristic Verdict")
                     st.markdown(f"**🤖 ML Verdict:** `{res_stego['ml_verdict']}` ({res_stego['p_ml']*100:.1f}%)")
                     st.markdown("")
-                    ds1, ds2, ds3, ds4 = st.columns(4)
+                    # Row 1
+                    ds1, ds2 = st.columns(2)
                     ds1.metric("Global χ²", f"{res_stego['p_global']:.4f}")
                     ds2.metric("Multi-scale", f"{res_stego['p_chunk']:.4f}")
+                    # Row 2
+                    ds3, ds4 = st.columns(2)
                     ds3.metric("HUGO SPAM", f"{res_stego['p_hugo']:.4f}")
                     ds4.metric("ML Score", f"{res_stego['p_ml']:.4f}")
                     st.metric("Hybrid Score", f"{res_stego['p_final']*100:.2f}%")
@@ -684,7 +710,7 @@ elif page == "💬 Message Embedding":
         st.markdown('<div class="section-header">✍️ Step 2 – Type Your Secret Message</div>', unsafe_allow_html=True)
 
         # ── Preset long texts – imported from src/preset_texts.py ──
-        from preset_texts import PRESET_TEXTS as _PRESET_TEXTS  # noqa: E402
+        from src.preset_texts import PRESET_TEXTS as _PRESET_TEXTS  # noqa: E402
 
 
         preset_choice = st.selectbox(
@@ -893,7 +919,7 @@ elif page == "💬 Message Embedding":
                 dd1, dd2 = st.columns(2)
                 with dd1:
                     st.markdown("##### 🟢 Original")
-                    _verdict_badge(det_clean["is_stego"], "Verdict")
+                    _verdict_badge(det_clean["is_stego"], "Verdict", score=det_clean["p_final"])
                     st.markdown("")
                     ddc1, ddc2, ddc3 = st.columns(3)
                     ddc1.metric("Global χ²", f"{det_clean['p_global']:.4f}")
@@ -903,7 +929,7 @@ elif page == "💬 Message Embedding":
 
                 with dd2:
                     st.markdown("##### 🔴 Stego")
-                    _verdict_badge(det_stego["is_stego"], "Verdict")
+                    _verdict_badge(det_stego["is_stego"], "Verdict", score=det_stego["p_final"])
                     st.markdown("")
                     dds1, dds2, dds3 = st.columns(3)
                     dds1.metric("Global χ²", f"{det_stego['p_global']:.4f}")

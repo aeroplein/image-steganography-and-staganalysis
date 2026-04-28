@@ -131,17 +131,51 @@ class HugoAnalyzer:
         gradient_magnitude = np.sqrt(sobel_x**2 + sobel_y**2)
         return float(np.mean(gradient_magnitude))
 
+    def _guided_filter(self, I, p, r=4, eps=0.1**2):
+        """
+        Implementation of the Guided Filter for edge-preserving smoothing.
+        I: Guidance image (original)
+        p: Input image to be filtered (original in self-guided case)
+        r: Radius of the window
+        eps: Regularization parameter (determines degree of smoothing)
+        """
+        I = I.astype(np.float64)
+        p = p.astype(np.float64)
+        
+        # Mean of I and p
+        mean_I = cv2.boxFilter(I, -1, (r, r))
+        mean_p = cv2.boxFilter(p, -1, (r, r))
+        
+        # Mean of (I * p)
+        mean_Ip = cv2.boxFilter(I * p, -1, (r, r))
+        cov_Ip = mean_Ip - mean_I * mean_p
+        
+        # Variance of I
+        mean_II = cv2.boxFilter(I * I, -1, (r, r))
+        var_I = mean_II - mean_I * mean_I
+        
+        # Coefficient a and b
+        a = cov_Ip / (var_I + eps)
+        b = mean_p - a * mean_I
+        
+        # Mean of a and b
+        mean_a = cv2.boxFilter(a, -1, (r, r))
+        mean_b = cv2.boxFilter(b, -1, (r, r))
+        
+        q = mean_a * I + mean_b
+        return q.astype(np.uint8)
+
     def detect_hugo_artifacts(self, gray_image):
         """
         Analyzes the image for HUGO steganography using 'Virtual Clean'
         Self-Calibration with Ratio-Based Baseline Normalization.
 
-        Design principles — NO magic numbers:
+        DESIGN HARDENING:
         ──────────────────────────────────────
-        1. A 5×5 median-blurred copy serves as the "Virtual Clean" reference.
-           Median filters suppress ±1 stego noise while preserving edges,
-           so the reference approximates what the image looked like before
-           any embedding took place.
+        1. Replace 5x5 Median with Guided Filter:
+           Median filters are 'signal-blind' and eat edges in high-texture images.
+           The Guided Filter (r=4, eps=0.01) is 'structure-aware', preserving
+           natural edges while only smoothing out the stego noise.
 
         2. Baseline complexity   = L1 norm of the clean SPAM feature vector.
            This single scalar captures how 'noisy' the image is *naturally*.
@@ -161,8 +195,8 @@ class HugoAnalyzer:
 
         Returns dict with backward-compatible keys.
         """
-        # ── Step 1: Virtual Clean reference (5×5 median) ────────────
-        virtual_clean = cv2.medianBlur(gray_image, 5)
+        # ── Step 1: Virtual Clean reference (Structure-Aware Guided Filter) ──
+        virtual_clean = self._guided_filter(gray_image, gray_image)
 
         # ── Step 2: SPAM feature vectors ────────────────────────────
         features_suspect = self.compute_spam_feature_vector(gray_image)
