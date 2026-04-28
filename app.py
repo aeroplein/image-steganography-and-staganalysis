@@ -123,7 +123,7 @@ st.sidebar.markdown("---")
 # --- Konfigürasyon (Sidebar) ---
 page = st.sidebar.radio(
     "Navigate",
-    ["🔍 LSB & DCT Analysis", "🕵️ HUGO Steganography", "💬 Message Embedding", "🎓 Academic Diagnostic", "🤖 Model Training"],
+    ["🔍 LSB & DCT Analysis", "🕵️ HUGO Steganography", "💬 Message Embedding", "🤖 Model Training"],
     index=0,
 )
 st.sidebar.markdown("---")
@@ -194,6 +194,37 @@ if page == "🔍 LSB & DCT Analysis":
             dyn_thresh = metadata.get("hugo_dynamic_threshold", 0.5)
             st.info(f"ℹ️ **HUGO Analysis Info:** L1 Distance (Deviation): `{l1_dist:.4f}` | "
                     f"Dynamic Threshold: `{dyn_thresh:.4f}`")
+
+            # --- Academic Diagnostic Expander (Explainable AI) ---
+            with st.expander("🔬 View Scientific Evidence (Image Restoration & Residuals)"):
+                st.markdown(
+                    "To validate the ML model's decision, we apply a non-linear low-pass filter to "
+                    "approximate the clean cover image, then calculate the CLAHE-enhanced residual "
+                    "to reveal the hidden stego-grit."
+                )
+                
+                # Image processing logic
+                # image_matrix is the np.array of the original image
+                restored_np = cv2.medianBlur(image_matrix, 5)
+                residual_np = cv2.absdiff(image_matrix, restored_np)
+                residual_gray = cv2.cvtColor(residual_np, cv2.COLOR_RGB2GRAY)
+                clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8,8))
+                enhanced_residual = clahe.apply(residual_gray)
+                
+                # Metrics
+                mse, psnr = calculate_psnr_mse(image_matrix, restored_np)
+                
+                # Metrics Display
+                em1, em2 = st.columns(2)
+                em1.metric("Mean Squared Error (MSE)", f"{mse:.4f}")
+                em2.metric("Peak Signal-to-Noise Ratio (PSNR)", f"{psnr:.2f} dB")
+                
+                # Visuals
+                ev1, ev2, ev3 = st.columns(3)
+                ev1.image(image, caption="Original Image", use_container_width=True)
+                ev2.image(restored_np, caption="Restored (Median 5x5)", use_container_width=True)
+                ev3.image(enhanced_residual, caption="Enhanced Residual (CLAHE)", use_container_width=True, clamp=True)
+
         else:
             st.error(f"Analiz sırasında hata oluştu: {result.get('message', 'Bilinmeyen Hata')}")
 
@@ -902,77 +933,7 @@ elif page == "💬 Message Embedding":
                 st.pyplot(fig_b, use_container_width=True)
 
 # ╔══════════════════════════════════════════════════════════════╗
-# ║  PAGE 4 – Academic Diagnostic (DIP Requirements)            ║
-# ╚══════════════════════════════════════════════════════════════╝
-elif page == "🎓 Academic Diagnostic":
-    st.title("🎓 Academic Diagnostic - Digital Image Processing")
-    st.markdown(
-        "This module provides scientific evidence for steganographic analysis using "
-        "Image Restoration (Denoising) and Residual Mapping techniques."
-    )
-
-    uploaded_academic = st.file_uploader(
-        "Upload an image for academic diagnostic analysis",
-        type=["png", "jpg", "jpeg", "tiff", "tif"],
-        key="academic_uploader"
-    )
-
-    if uploaded_academic:
-        img = Image.open(uploaded_academic).convert("RGB")
-        img_np = np.array(img)
-
-        with st.spinner("Processing diagnostic modules..."):
-            # Module 1: Image Restoration (Denoising)
-            # Applying a 5x5 Median Filter as requested
-            restored_np = cv2.medianBlur(img_np, 5)
-
-            # Module 2: Image Enhancement (Residual Mapping)
-            # 1. Calculate absolute difference (residual)
-            residual_np = cv2.absdiff(img_np, restored_np)
-            
-            # 2. Convert to grayscale for enhancement
-            residual_gray = cv2.cvtColor(residual_np, cv2.COLOR_RGB2GRAY)
-            
-            # 3. Apply CLAHE for visual enhancement
-            clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8,8))
-            enhanced_residual = clahe.apply(residual_gray)
-
-            # Module 3: Metrics Calculation
-            mse, psnr = calculate_psnr_mse(img_np, restored_np)
-
-        # UI Layout: Metrics
-        st.markdown('<div class="section-header">📊 Diagnostic Metrics</div>', unsafe_allow_html=True)
-        m1, m2 = st.columns(2)
-        m1.metric("Mean Squared Error (MSE)", f"{mse:.4f}")
-        m2.metric("Peak Signal-to-Noise Ratio (PSNR)", f"{psnr:.2f} dB")
-
-        # UI Layout: Image Comparison
-        st.markdown('<div class="section-header">🖼️ Visual Evidence Comparison</div>', unsafe_allow_html=True)
-        col1, col2, col3 = st.columns(3)
-        
-        with col1:
-            st.markdown("**Original Image**")
-            st.image(img, use_container_width=True)
-            st.caption("Input image for analysis")
-
-        with col2:
-            st.markdown("**Restored Image**")
-            st.image(restored_np, use_container_width=True)
-            st.caption("Median Filter (5×5) applied")
-
-        with col3:
-            st.markdown("**Enhanced Residual Map**")
-            st.image(enhanced_residual, use_container_width=True, clamp=True)
-            st.caption("AbsDiff + CLAHE Enhancement")
-
-        st.info(
-            "💡 **Note:** The Enhanced Residual Map highlights high-frequency noise that is normally "
-            "invisible. In a stego image, this map often reveals structured patterns or 'grit' "
-            "introduced by the embedding process."
-        )
-
-# ╔══════════════════════════════════════════════════════════════╗
-# ║  PAGE 5 – Model Training Dashboard                          ║
+# ║  PAGE 4 – Model Training Dashboard                          ║
 # ╚══════════════════════════════════════════════════════════════╝
 elif page == "🤖 Model Training":
     st.title("🤖 ML Model Retraining Dashboard")
