@@ -194,6 +194,7 @@ if page == "🔍 LSB & DCT Analysis":
 
             # --- Detaylı Skor Tablosu ---
             st.markdown("#### Detaylı Skorlar (Detailed Scores)")
+            scores = result.get("scores", {})
             # Row 1
             m1, m2 = st.columns(2)
             m1.metric("Global χ² Score", f"{scores.get('global_lsb', 0)*100:.1f}%")
