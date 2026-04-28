@@ -107,6 +107,14 @@ def _verdict_badge(is_stego: bool, label: str):
     icon = "🚨 STEGO DETECTED" if is_stego else "✅ CLEAN IMAGE"
     st.markdown(f'<div class="{cls}">{label}: {icon}</div>', unsafe_allow_html=True)
 
+def calculate_psnr_mse(original, restored):
+    """Calculates MSE and PSNR between original and restored images."""
+    mse = np.mean((original.astype(np.float32) - restored.astype(np.float32)) ** 2)
+    if mse == 0:
+        return 0.0, 100.0
+    psnr = 20 * np.log10(255.0 / np.sqrt(mse))
+    return float(mse), float(psnr)
+
 
 # ───────────────────────── sidebar nav ─────────────────────────
 st.sidebar.title("🔐 StegoDetector")
@@ -115,7 +123,7 @@ st.sidebar.markdown("---")
 # --- Konfigürasyon (Sidebar) ---
 page = st.sidebar.radio(
     "Navigate",
-    ["🔍 LSB & DCT Analysis", "🕵️ HUGO Steganography", "💬 Message Embedding", "🤖 Model Training"],
+    ["🔍 LSB & DCT Analysis", "🕵️ HUGO Steganography", "💬 Message Embedding", "🎓 Academic Diagnostic", "🤖 Model Training"],
     index=0,
 )
 st.sidebar.markdown("---")
@@ -894,7 +902,77 @@ elif page == "💬 Message Embedding":
                 st.pyplot(fig_b, use_container_width=True)
 
 # ╔══════════════════════════════════════════════════════════════╗
-# ║  PAGE 4 – Model Training Dashboard                          ║
+# ║  PAGE 4 – Academic Diagnostic (DIP Requirements)            ║
+# ╚══════════════════════════════════════════════════════════════╝
+elif page == "🎓 Academic Diagnostic":
+    st.title("🎓 Academic Diagnostic - Digital Image Processing")
+    st.markdown(
+        "This module provides scientific evidence for steganographic analysis using "
+        "Image Restoration (Denoising) and Residual Mapping techniques."
+    )
+
+    uploaded_academic = st.file_uploader(
+        "Upload an image for academic diagnostic analysis",
+        type=["png", "jpg", "jpeg", "tiff", "tif"],
+        key="academic_uploader"
+    )
+
+    if uploaded_academic:
+        img = Image.open(uploaded_academic).convert("RGB")
+        img_np = np.array(img)
+
+        with st.spinner("Processing diagnostic modules..."):
+            # Module 1: Image Restoration (Denoising)
+            # Applying a 5x5 Median Filter as requested
+            restored_np = cv2.medianBlur(img_np, 5)
+
+            # Module 2: Image Enhancement (Residual Mapping)
+            # 1. Calculate absolute difference (residual)
+            residual_np = cv2.absdiff(img_np, restored_np)
+            
+            # 2. Convert to grayscale for enhancement
+            residual_gray = cv2.cvtColor(residual_np, cv2.COLOR_RGB2GRAY)
+            
+            # 3. Apply CLAHE for visual enhancement
+            clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8,8))
+            enhanced_residual = clahe.apply(residual_gray)
+
+            # Module 3: Metrics Calculation
+            mse, psnr = calculate_psnr_mse(img_np, restored_np)
+
+        # UI Layout: Metrics
+        st.markdown('<div class="section-header">📊 Diagnostic Metrics</div>', unsafe_allow_html=True)
+        m1, m2 = st.columns(2)
+        m1.metric("Mean Squared Error (MSE)", f"{mse:.4f}")
+        m2.metric("Peak Signal-to-Noise Ratio (PSNR)", f"{psnr:.2f} dB")
+
+        # UI Layout: Image Comparison
+        st.markdown('<div class="section-header">🖼️ Visual Evidence Comparison</div>', unsafe_allow_html=True)
+        col1, col2, col3 = st.columns(3)
+        
+        with col1:
+            st.markdown("**Original Image**")
+            st.image(img, use_container_width=True)
+            st.caption("Input image for analysis")
+
+        with col2:
+            st.markdown("**Restored Image**")
+            st.image(restored_np, use_container_width=True)
+            st.caption("Median Filter (5×5) applied")
+
+        with col3:
+            st.markdown("**Enhanced Residual Map**")
+            st.image(enhanced_residual, use_container_width=True, clamp=True)
+            st.caption("AbsDiff + CLAHE Enhancement")
+
+        st.info(
+            "💡 **Note:** The Enhanced Residual Map highlights high-frequency noise that is normally "
+            "invisible. In a stego image, this map often reveals structured patterns or 'grit' "
+            "introduced by the embedding process."
+        )
+
+# ╔══════════════════════════════════════════════════════════════╗
+# ║  PAGE 5 – Model Training Dashboard                          ║
 # ╚══════════════════════════════════════════════════════════════╝
 elif page == "🤖 Model Training":
     st.title("🤖 ML Model Retraining Dashboard")
