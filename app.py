@@ -13,7 +13,12 @@ from stepic import encode as stepic_encode, decode as stepic_decode
 import streamlit.components.v1 as components
 
 from src.detector import SteganalysisDetector
-from src.hugo import HugoAnalyzer
+from src.hugo import (
+    HugoAnalyzer, 
+    embed_hugo_message, extract_hugo_message,
+    embed_lsb_manual, extract_lsb_manual,
+    _msg_to_bits
+)
 from src.spatial import SpatialAnalyzer
 from src.image_processor import ImageProcessor
 
@@ -110,6 +115,22 @@ def _plot_diff(clean: np.ndarray, stego: np.ndarray):
     ax.title.set_color("#e0e0e0")
     return fig
 
+def _plot_fft(data: np.ndarray, title: str = "FFT Power Spectrum"):
+    """Frequency Domain Analysis: 2D FFT Power Spectrum of residuals."""
+    # Compute 2D FFT
+    f = np.fft.fft2(data)
+    fshift = np.fft.fftshift(f)
+    magnitude_spectrum = 20 * np.log(np.abs(fshift) + 1)
+    
+    fig, ax = plt.subplots(figsize=(5, 4))
+    im = ax.imshow(magnitude_spectrum, cmap="viridis")
+    ax.set_title(title, fontsize=10, color="#c4b5fd")
+    ax.axis("off")
+    fig.colorbar(im, ax=ax, shrink=0.82)
+    fig.patch.set_facecolor("#1e1e2f")
+    ax.title.set_color("#e0e0e0")
+    return fig
+
 def _verdict_badge(is_stego: bool, label: str, score: float = None):
     # If score is provided, use soft-thresholding (50-70% range for Suspicious)
     if score is not None:
@@ -142,7 +163,7 @@ st.sidebar.markdown("---")
 # --- Konfigürasyon (Sidebar) ---
 page = st.sidebar.radio(
     "Navigate",
-    ["🔍 LSB & DCT Analysis", "🕵️ HUGO Steganography", "💬 Message Embedding", "🤖 Model Training"],
+    ["🔍 LSB & Frequency Analysis", "🕵️ HUGO Steganography", "💬 Message Embedding", "🤖 Model Training"],
     index=0,
 )
 st.sidebar.markdown("---")
@@ -150,22 +171,22 @@ st.sidebar.caption("Deep Learning – Steganalysis Project")
 
 
 # ╔══════════════════════════════════════════════════════════════╗
-# ║  PAGE 1 – LSB & DCT Analysis  (teammate's pulled code)      ║
+# ║  PAGE 1 – Hybrid Steganalysis Engine (LSB, DFT & SPAM)       ║
 # ╚══════════════════════════════════════════════════════════════╝
-if page == "🔍 LSB & DCT Analysis":
-    st.title("StegoDetector: LSB and DCT Anomaly Analysis")
+if page == "🔍 LSB & Frequency Analysis":
+    st.title("StegoDetector: LSB and Frequency Anomaly Analysis")
 
     uploaded_file = st.file_uploader("Upload the images to analyze", type=["png", "jpg", "jpeg", "tiff", "tif"], key="lsb_uploader")
 
     if uploaded_file is not None:
-        # görseli ram'e yüklüyoruz böyle
+        # Load image into memory
         image = Image.open(uploaded_file)
         
-        # görselin rgb modda olduğundan emin oluyoruz burada
+        # Ensure image is in RGB mode
         if image.mode != 'RGB':
             image = image.convert('RGB')
 
-        # visualizer func için
+        # Prepare matrix for visualization
         image_matrix = np.array(image)
 
         # --- Görsel Yükleme ve Hazırlık (Geçici Dosya) ---
@@ -229,22 +250,31 @@ if page == "🔍 LSB & DCT Analysis":
                 restored_np = detector.hugo_analyzer._guided_filter(image_matrix, image_matrix)
                 residual_np = cv2.absdiff(image_matrix, restored_np)
                 residual_gray = cv2.cvtColor(residual_np, cv2.COLOR_RGB2GRAY)
+                # Amplify the 0-1 differences by 50 so they become visible
+                amplified_residual = cv2.convertScaleAbs(residual_gray, alpha=50, beta=0)
                 clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8,8))
-                enhanced_residual = clahe.apply(residual_gray)
+                enhanced_residual = clahe.apply(amplified_residual)
                 
                 # Metrics
                 mse, psnr = calculate_psnr_mse(image_matrix, restored_np)
                 
-                # Metrics Display
+                # Metrics Display (Fidelity Analysis)
                 em1, em2 = st.columns(2)
-                em1.metric("Mean Squared Error (MSE)", f"{mse:.4f}")
-                em2.metric("Peak Signal-to-Noise Ratio (PSNR)", f"{psnr:.2f} dB")
+                em1.metric("Fidelity: Noise Power (MSE)", f"{mse:.4f}")
+                em2.metric("Carrier Quality (PSNR)", f"{psnr:.2f} dB")
                 
                 # Visuals
-                ev1, ev2, ev3 = st.columns(3)
+                st.markdown("#### Frequency & Spatial Diagnostics")
+                ev_row1_c1, ev_row1_c2 = st.columns(2)
+                with ev_row1_c1:
+                    st.image(enhanced_residual, caption="Enhanced Residual (x50 + CLAHE)", use_container_width=True, clamp=True)
+                with ev_row1_c2:
+                    st.pyplot(_plot_fft(residual_gray, "Residual Power Spectrum (FFT)"), use_container_width=True)
+
+                st.markdown("---")
+                ev1, ev2 = st.columns(2)
                 ev1.image(image, caption="Original Image", use_container_width=True)
-                ev2.image(restored_np, caption="Restored (Median 5x5)", use_container_width=True)
-                ev3.image(enhanced_residual, caption="Enhanced Residual (CLAHE)", use_container_width=True, clamp=True)
+                ev2.image(restored_np, caption="Restored (Image Restoration via Guided Filter)", use_container_width=True)
 
         else:
             st.error(f"Analiz sırasında hata oluştu: {result.get('message', 'Bilinmeyen Hata')}")
@@ -309,7 +339,7 @@ elif page == "🕵️ HUGO Steganography":
 
     def hugo_embed(rgb_array: np.ndarray, payload_rate: float):
         """
-        Run HUGO STC-simulation embedding on the Green channel.
+        Run Shannon entropy-based HUGO STC simulation embedding on the Green channel.
         Returns (stego_rgb, embed_results_dict).
         """
         gray = cv2.cvtColor(rgb_array, cv2.COLOR_RGB2GRAY)
@@ -575,100 +605,6 @@ elif page == "💬 Message Embedding":
     spatial_analyzer = SpatialAnalyzer()
     img_processor = ImageProcessor()
 
-    import zlib
-
-    def _msg_to_bits(msg: str) -> np.ndarray:
-        """Convert a UTF-8 string into a compressed bit array with a 4-byte length header."""
-        raw = msg.encode("utf-8")
-        compressed = zlib.compress(raw)
-        length_bytes = len(compressed).to_bytes(4, "big")
-        data = length_bytes + compressed
-        bits = np.unpackbits(np.frombuffer(data, dtype=np.uint8))
-        return bits
-
-    def _bits_to_msg(bits: np.ndarray) -> str:
-        """Recover UTF-8 string from a compressed bit array (with 4-byte length header)."""
-        byte_arr = np.packbits(bits)
-        length = int.from_bytes(byte_arr[:4].tobytes(), "big")
-        msg_bytes = byte_arr[4:4 + length].tobytes()
-        try:
-            decompressed = zlib.decompress(msg_bytes)
-            return decompressed.decode("utf-8", errors="replace")
-        except Exception:
-            return "[Error: Extraction failed – data may be corrupted or not compressed]"
-
-    def embed_lsb_manual(gray: np.ndarray, msg: str):
-        """Embed message into the LSB of the grayscale image pixel by pixel.
-        Returns (stego_gray, num_bits_embedded)."""
-        bits = _msg_to_bits(msg)
-        flat = gray.ravel().copy()
-        if len(bits) > len(flat):
-            raise ValueError(
-                f"Message too large! Need {len(bits)} pixels but image only has {len(flat)}.")
-        # embed
-        flat[:len(bits)] = (flat[:len(bits)] & 0xFE) | bits
-        stego_gray = flat.reshape(gray.shape)
-        return stego_gray, len(bits)
-
-    def extract_lsb_manual(gray: np.ndarray) -> str:
-        """Extract a message from the LSB of the grayscale image."""
-        flat = gray.ravel()
-        # read first 32 bits to get length
-        header_bits = flat[:32] & 1
-        length = int.from_bytes(np.packbits(header_bits).tobytes(), "big")
-        total_bits = 32 + length * 8
-        if total_bits > len(flat):
-            return "[Error: cannot extract – not enough pixels]"
-        all_bits = flat[:total_bits] & 1
-        return _bits_to_msg(all_bits)
-
-    def embed_hugo_message(gray: np.ndarray, msg: str):
-        """Embed message bits into pixels with lowest HUGO distortion cost.
-        Uses ±1 changes on optimally-sorted pixels.
-        Returns (stego_gray, num_bits, rho, sorted_indices)."""
-        bits = _msg_to_bits(msg)
-        rho = hugo_analyzer.compute_distortion_map(gray)
-        # sort pixels by cost (ascending = cheapest first)
-        flat_rho = rho.ravel()
-        sorted_idx = np.argsort(flat_rho)
-
-        if len(bits) > len(sorted_idx):
-            raise ValueError(
-                f"Message too large! Need {len(bits)} pixels but image only has {len(sorted_idx)}.")
-
-        stego_flat = gray.ravel().copy().astype(np.int16)
-        target_pixels = sorted_idx[:len(bits)]
-
-        for i, bit in enumerate(bits):
-            px_idx = target_pixels[i]
-            current_lsb = stego_flat[px_idx] & 1
-            if current_lsb != bit:
-                # change LSB via ±1 (prefer +1, but -1 if at 255)
-                if stego_flat[px_idx] >= 255:
-                    stego_flat[px_idx] -= 1
-                else:
-                    stego_flat[px_idx] += 1
-
-        stego_gray = np.clip(stego_flat, 0, 255).astype(np.uint8).reshape(gray.shape)
-        return stego_gray, len(bits), rho, sorted_idx
-
-    def extract_hugo_message(stego_gray: np.ndarray, original_gray: np.ndarray) -> str:
-        """Extract message from a HUGO stego image using the original's distortion map
-        to know the pixel ordering."""
-        rho = hugo_analyzer.compute_distortion_map(original_gray)
-        sorted_idx = np.argsort(rho.ravel())
-        flat = stego_gray.ravel()
-
-        # read 32-bit header first
-        header_bits = flat[sorted_idx[:32]] & 1
-        length = int.from_bytes(np.packbits(header_bits).tobytes(), "big")
-        total_bits = 32 + length * 8
-        if total_bits > len(sorted_idx):
-            return "[Error: cannot extract – not enough pixels]"
-
-        all_bits = flat[sorted_idx[:total_bits]] & 1
-        return _bits_to_msg(all_bits)
-
     def _run_detection_simple(image: np.ndarray) -> dict:
         """Lightweight detection for the embedding page."""
         detector = SteganalysisDetector()
@@ -721,23 +657,38 @@ elif page == "💬 Message Embedding":
             key="preset_choice",
         )
 
-        # When preset changes, update the text area content
+        # State handling for preset selection
         if "prev_preset" not in st.session_state:
-            st.session_state["prev_preset"] = preset_choice
+            st.session_state["prev_preset"] = "Custom (type your own)"
+            
         if st.session_state["prev_preset"] != preset_choice:
             st.session_state["prev_preset"] = preset_choice
-            if _PRESET_TEXTS[preset_choice]:
-                st.session_state["secret_msg"] = _PRESET_TEXTS[preset_choice]
-
-        default_text = _PRESET_TEXTS[preset_choice]
+            st.session_state["secret_msg"] = _PRESET_TEXTS[preset_choice]
 
         secret_msg = st.text_area(
             "Secret message",
-            value=default_text if (default_text and "secret_msg" not in st.session_state) else None,
             placeholder="Type your hidden message here…",
             height=150,
             key="secret_msg",
         )
+
+        msg_bits = 0
+        img_capacity = embed_green.size
+        is_over_capacity = False
+
+        if secret_msg:
+            msg_bits = len(_msg_to_bits(secret_msg))
+            use_pct = (msg_bits / img_capacity) * 100
+            is_over_capacity = msg_bits > img_capacity
+            
+            col_cap1, col_cap2 = st.columns(2)
+            with col_cap1:
+                st.markdown(f"📏 **Message Size:** `{msg_bits:,}` bits")
+            with col_cap2:
+                color = "green" if use_pct < 80 else "orange" if use_pct < 100 else "red"
+                st.markdown(f"💾 **Capacity Used:** :{color}[`{use_pct:.2f}%`]")
+                if is_over_capacity:
+                    st.warning("⚠️ Message exceeds image capacity!")
 
         method = st.radio(
             "Embedding method",
@@ -746,19 +697,11 @@ elif page == "💬 Message Embedding":
             key="embed_method",
         )
 
-        if secret_msg:
-            msg_bits = len(_msg_to_bits(secret_msg))
-            capacity = embed_green.size
-            st.caption(
-                f"Message size: **{len(secret_msg.encode('utf-8'))} bytes** "
-                f"({msg_bits} bits) · Image capacity: **{capacity:,}** pixels "
-                f"· Usage: **{msg_bits/capacity*100:.2f}%**"
-            )
-
         # ── Step 3: Embed ────────────────────────────────────────
         st.markdown('<div class="section-header">🔒 Step 3 – Embed & Download</div>', unsafe_allow_html=True)
 
-        if st.button("🔒 Embed Message", type="primary", use_container_width=True, disabled=not secret_msg):
+        if st.button("🔒 Embed Message", type="primary", use_container_width=True, disabled=(not secret_msg or is_over_capacity)):
+
             if not secret_msg:
                 st.warning("Please type a message first.")
             else:
@@ -818,11 +761,15 @@ elif page == "💬 Message Embedding":
             st.markdown('<div class="section-header">📊 Step 4 – Results</div>', unsafe_allow_html=True)
 
             # metrics
-            rm1, rm2, rm3 = st.columns(3)
+            mse, psnr = img_processor.calculate_fidelity_metrics(orig_green, stego_g_res)
+
+            rm1, rm2, rm3, rm4, rm5 = st.columns(5)
             rm1.metric("Method", emb_method)
             rm2.metric("Bits Embedded", f"{n_bits:,}")
             changed_px = int(np.sum(orig_green != stego_g_res))
             rm3.metric("Pixels Changed", f"{changed_px:,}")
+            rm4.metric("Noise (MSE)", f"{mse:.4f}")
+            rm5.metric("Quality (PSNR)", f"{psnr:.2f} dB")
 
             # side-by-side images
             ic1, ic2 = st.columns(2)
@@ -966,7 +913,7 @@ elif page == "🤖 Model Training":
     st.title("🤖 ML Model Retraining Dashboard")
     st.markdown(
         "Use this panel to retrain the Gradient Boosting model on the `dataset/Balanced_Dataset` folder. "
-        "This is required whenever the Feature Extractor architecture is updated (e.g., to the 105-D advanced vector)."
+        "This is required whenever the Feature Extractor architecture is updated (e.g., to the 364-D rich feature vector)."
     )
     
     st.warning(
@@ -978,7 +925,7 @@ elif page == "🤖 Model Training":
         with st.spinner("Training ML Model... Please wait, this may take a few minutes depending on dataset size."):
             import io
             from contextlib import redirect_stdout
-            from train_model import train_stego_detector
+            from train_model_final import train_stego_detector
             
             # Capture stdout to show in UI
             f = io.StringIO()

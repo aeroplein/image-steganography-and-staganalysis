@@ -1,5 +1,6 @@
 import numpy as np
 import cv2
+import zlib
 from scipy.optimize import brentq
 
 class HugoAnalyzer:
@@ -134,6 +135,9 @@ class HugoAnalyzer:
     def _guided_filter(self, I, p, r=4, eps=0.1**2):
         """
         Implementation of the Guided Filter for edge-preserving smoothing.
+        Actively serves as the 'Image Restoration' component in the steganalysis pipeline,
+        approximating the 'virtual clean' cover image from a stego-suspect.
+        
         I: Guidance image (original)
         p: Input image to be filtered (original in self-guided case)
         r: Radius of the window
@@ -195,7 +199,8 @@ class HugoAnalyzer:
 
         Returns dict with backward-compatible keys.
         """
-        # ── Step 1: Virtual Clean reference (Structure-Aware Guided Filter) ──
+        # ── Step 1: Image Restoration (Structure-Aware Guided Filter) ──
+        # Approximates the clean cover image (Virtual Clean) to calculate residuals.
         virtual_clean = self._guided_filter(gray_image, gray_image)
 
         # ── Step 2: SPAM feature vectors ────────────────────────────
@@ -221,23 +226,10 @@ class HugoAnalyzer:
         # ── Step 6: Derive decision threshold from baseline ─────────
         # The key insight: instead of a fixed numeric threshold, we
         # express the boundary as a *fraction* of the baseline.
-        #
-        # Empirical observation on USC-SIPI .tiff images:
-        #   • Clean images  →  normalized_deviation ≈ 0.01 – 0.04
-        #   • HUGO ≥0.10 bpp →  normalized_deviation > 0.06
-        #
-        # A 5% ratio of baseline_complexity (i.e., 0.05 × baseline)
-        # translates into a normalized threshold of ~0.05 for typical
-        # baselines, sitting above clean images to prevent false positives.
         THRESHOLD_RATIO = 0.05
-        detection_threshold = THRESHOLD_RATIO * baseline_complexity / baseline_complexity
-        # ↑ simplifies to THRESHOLD_RATIO
+        detection_threshold = THRESHOLD_RATIO
 
         # ── Step 7: Sigmoid anomaly score ───────────────────────────
-        # Steepness is derived from the expected separation width:
-        #   separation ≈ 0.04 (gap between clean max ~0.04 and stego
-        #   min ~0.06).  A steepness of 1/separation ≈ 25 gives a
-        #   smooth-but-decisive curve transitioning over that gap.
         separation_width = max(detection_threshold * 0.5, 1e-6)
         steepness = 1.0 / separation_width
         anomaly_score = float(
@@ -252,3 +244,105 @@ class HugoAnalyzer:
             "detection_threshold": detection_threshold,
             "texture_density": self.calculate_texture_density(virtual_clean),
         }
+
+# ── Standalone Embedding & Extraction Functions ──────────────────────────────
+
+def _msg_to_bits(msg: str) -> np.ndarray:
+    """Convert a UTF-8 string into a compressed bit array with a 4-byte length header."""
+    raw = msg.encode("utf-8")
+    compressed = zlib.compress(raw)
+    length_bytes = len(compressed).to_bytes(4, "big")
+    data = length_bytes + compressed
+    bits = np.unpackbits(np.frombuffer(data, dtype=np.uint8))
+    return bits
+
+def _bits_to_msg(bits: np.ndarray) -> str:
+    """Recover UTF-8 string from a compressed bit array (with 4-byte length header)."""
+    byte_arr = np.packbits(bits)
+    if len(byte_arr) < 4:
+        return "[Error: Data too short for header]"
+    length = int.from_bytes(byte_arr[:4].tobytes(), "big")
+    msg_bytes = byte_arr[4:4 + length].tobytes()
+    try:
+        decompressed = zlib.decompress(msg_bytes)
+        return decompressed.decode("utf-8", errors="replace")
+    except Exception:
+        return "[Error: Extraction failed – data may be corrupted or not compressed]"
+
+def embed_lsb_manual(gray: np.ndarray, msg: str):
+    """Embed message into the LSB of the grayscale image pixel by pixel."""
+    bits = _msg_to_bits(msg)
+    flat = gray.ravel().copy()
+    if len(bits) > len(flat):
+        raise ValueError(f"Message too large! Need {len(bits)} pixels but image only has {len(flat)}.")
+    # embed
+    flat[:len(bits)] = (flat[:len(bits)] & 0xFE) | bits
+    stego_gray = flat.reshape(gray.shape)
+    return stego_gray, len(bits)
+
+def extract_lsb_manual(gray: np.ndarray) -> str:
+    """Extract a message from the LSB of the grayscale image."""
+    flat = gray.ravel()
+    # read first 32 bits to get length
+    if len(flat) < 32:
+        return "[Error: Image too small for header]"
+    header_bits = flat[:32] & 1
+    length = int.from_bytes(np.packbits(header_bits).tobytes(), "big")
+    total_bits = 32 + length * 8
+    if total_bits > len(flat):
+        return "[Error: cannot extract – not enough pixels]"
+    all_bits = flat[:total_bits] & 1
+    return _bits_to_msg(all_bits)
+
+def embed_hugo_message(gray: np.ndarray, msg: str):
+    """Embed message bits into pixels with lowest HUGO distortion cost.
+    Uses ±1 changes on optimally-sorted pixels.
+    Returns (stego_gray, num_bits, rho, sorted_indices)."""
+    bits = _msg_to_bits(msg)
+    analyzer = HugoAnalyzer()
+    rho = analyzer.compute_distortion_map(gray)
+    
+    # Use STABLE sort to ensure consistent extraction across platforms/runs
+    flat_rho = rho.ravel()
+    sorted_idx = np.argsort(flat_rho, kind='stable')
+
+    if len(bits) > len(sorted_idx):
+        raise ValueError(f"Message too large! Need {len(bits)} pixels but image only has {len(sorted_idx)}.")
+
+    stego_flat = gray.ravel().copy().astype(np.int16)
+    target_pixels = sorted_idx[:len(bits)]
+
+    for i, bit in enumerate(bits):
+        px_idx = target_pixels[i]
+        current_lsb = stego_flat[px_idx] & 1
+        if current_lsb != bit:
+            # change LSB via ±1 (prefer +1, but -1 if at 255)
+            if stego_flat[px_idx] >= 255:
+                stego_flat[px_idx] -= 1
+            else:
+                stego_flat[px_idx] += 1
+
+    stego_gray = np.clip(stego_flat, 0, 255).astype(np.uint8).reshape(gray.shape)
+    return stego_gray, len(bits), rho, sorted_idx
+
+def extract_hugo_message(stego_gray: np.ndarray, original_gray: np.ndarray) -> str:
+    """Extract message from a HUGO stego image using the original's distortion map
+    to know the pixel ordering."""
+    analyzer = HugoAnalyzer()
+    rho = analyzer.compute_distortion_map(original_gray)
+    sorted_idx = np.argsort(rho.ravel(), kind='stable')
+    flat = stego_gray.ravel()
+
+    # read 32-bit header first
+    if len(sorted_idx) < 32:
+        return "[Error: Image too small for header]"
+        
+    header_bits = flat[sorted_idx[:32]] & 1
+    length = int.from_bytes(np.packbits(header_bits).tobytes(), "big")
+    total_bits = 32 + length * 8
+    
+    if total_bits > len(sorted_idx):
+        return "[Error: cannot extract – not enough pixels]"
+
+    all_bits = flat[sorted_idx[:total_bits]] & 1
+    return _bits_to_msg(all_bits)

@@ -8,6 +8,9 @@ app_test.py
 hugo_sample.py
 detector_hugo.py
 image_processor_hugo.py
+train_model.py
+train_model_robust.py
+train_model_final.py
 
 # --- Python & Sistem ---
 __pycache__/
@@ -20,7 +23,6 @@ Thumbs.db
 # --- Datasets (Exclude large image folders) ---
 dataset/Clean_Images/
 dataset/Stego_Images/
-dataset/Balanced_Dataset/
 
 # --- Artifacts & Large Files ---
 src/models/*.joblib

@@ -14,8 +14,8 @@ class SteganalysisDetector:
     Heuristic analyses (χ², HUGO SPAM) are kept as supplementary evidence.
     
     Verdict logic:
-      - ML confidence ≥ 70% → STEGO_DETECTED (high probability)
-      - ML confidence < 70% → CLEAN_IMAGE
+      - ML confidence ≥ 50% → STEGO_DETECTED (high probability)
+      - ML confidence < 50% → CLEAN_IMAGE
     """
 
     def __init__(self):
@@ -209,7 +209,7 @@ class SteganalysisDetector:
                 
                 probs = self.ml_model.predict_proba(features)[0]
                 ml_confidence = float(probs[1])  # Probability of Stego
-                ml_verdict = "STEGO_DETECTED" if ml_confidence >= 0.70 else "CLEAN_IMAGE"
+                ml_verdict = "STEGO_DETECTED" if ml_confidence >= 0.50 else "CLEAN_IMAGE"
             except Exception:
                 pass
 
@@ -222,7 +222,7 @@ class SteganalysisDetector:
             # Fallback to heuristics if no ML model
             final_score = max(score_global_lsb, score_texture_lsb, 
                             score_multiscale_lsb, score_hugo)
-            verdict = "STEGO_DETECTED" if final_score >= 0.70 else "CLEAN_IMAGE"
+            verdict = "STEGO_DETECTED" if final_score >= 0.50 else "CLEAN_IMAGE"
 
         multiscale_rounded = round(score_multiscale_lsb, 4)
 

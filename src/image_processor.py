@@ -90,4 +90,17 @@ class ImageProcessor:
         blurred = cv2.GaussianBlur(img_float, (5, 5), 0)
         
         residual = np.abs(img_float - blurred)
-        return float(np.mean(residual)), float(np.std(residual))
+        return float(np.mean(residual)), float(np.std(residual))
+
+    def calculate_fidelity_metrics(self, original, stego):
+        """
+        Calculates Mean Squared Error (MSE) and Peak Signal-to-Noise Ratio (PSNR).
+        These metrics measure the visual impact of embedding. 
+        Higher PSNR (usually > 50 dB) indicates the change is invisible to the human eye.
+        """
+        mse = np.mean((original.astype(np.float64) - stego.astype(np.float64))**2)
+        if mse == 0:
+            return 0.0, 100.0  # Perfectly identical
+        
+        psnr = 20 * np.log10(255.0 / np.sqrt(mse))
+        return float(mse), float(psnr)
