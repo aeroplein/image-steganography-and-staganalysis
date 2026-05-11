@@ -113,4 +113,4 @@ python train_model_final.py
 This project is licensed under the MIT License. See `LICENSE` for details.
 
 ## 🤝 Acknowledgments
-This work was developed as part of a Deep Learning research project, drawing inspiration from the **SPAM** (Pevny et al.) and **HUGO** (Pevny et al.) seminal papers in digital image forensics.
+This work was developed as part of a Image Processing course project, drawing inspiration from the **SPAM** (Pevny et al.) and **HUGO** (Pevny et al.) seminal papers in digital image forensics.
