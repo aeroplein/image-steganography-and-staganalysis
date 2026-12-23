@@ -12,7 +12,7 @@ from torch import nn
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from boss_data import download, prepare, split
+from boss_data import cached_covers, download, prepare, split
 from srnet import SRNet
 
 
@@ -78,9 +78,14 @@ def main(argv=None):
     torch.manual_seed(0)
     device = torch.device(args.device)
 
-    source = args.boss_dir or download(args.work)
-    cover, stego = prepare(source, os.path.join(args.work, "cache"),
-                           args.alpha, args.size, args.workers)
+    cache = os.path.join(args.work, "cache")
+    source, downloaded = args.boss_dir, None
+    if source is None and cached_covers(cache, args.size) is None:
+        source = downloaded = download(args.work)
+    cover, stego = prepare(source, cache, args.alpha, args.size, args.workers)
+    if downloaded:  # everything needed is cached now
+        os.remove(downloaded)
+        print(f"removed {downloaded} to save disk space")
     train, val, test = split(len(cover))
 
     run = os.path.join(args.work, f"run_{args.alpha}_{args.size}")

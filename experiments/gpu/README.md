@@ -19,9 +19,11 @@ pip install -r experiments/gpu/requirements.txt
 python experiments/gpu/train_srnet.py
 ```
 
-The first run downloads about 1.7 GB and embeds the payload into all images;
-both are cached under `experiments/gpu/boss_work/`, which needs about 6 GB. Stopping is safe:
-the same command continues from the last finished epoch.
+The first run downloads BOSSbase (about 1.7 GB), reads the images straight from
+the zip, caches the resized arrays (about 1.3 GB) under
+`experiments/gpu/boss_work/` and deletes the zip. Peak use is about 3 GB. Each
+further payload adds about 1.3 GB. Stopping is safe: the same command continues
+from the last finished epoch. Delete `boss_work/` when you are done.
 
 | Option | Use |
 |---|---|

@@ -36,6 +36,25 @@ def test_prepare_resizes_embeds_and_reuses_its_cache(tmp_path):
     assert np.array_equal(prepare(source, str(tmp_path / "cache"), 0.4, 32, 1)[1], stego)
 
 
+def test_prepare_reads_a_zip_without_unpacking_and_later_needs_no_images(tmp_path):
+    import zipfile
+    source = fake_boss(tmp_path / "boss", 4)
+    archive = str(tmp_path / "BOSSbase.zip")
+    with zipfile.ZipFile(archive, "w") as z:
+        for i in range(1, 5):
+            z.write(os.path.join(source, f"{i}.pgm"), f"BOSSbase_1.01/{i}.pgm")
+    cache = str(tmp_path / "cache")
+    cover, _ = prepare(archive, cache, 0.4, 32, 1)
+    assert np.array_equal(cover, prepare(source, str(tmp_path / "other"), 0.4, 32, 1)[0])
+    assert not list(tmp_path.glob("**/BOSSbase_1.01"))
+
+    # another payload reuses the cached covers: no images needed any more
+    os.remove(archive)
+    again, stego = prepare(None, cache, 1.0, 32, 1)
+    assert np.array_equal(again, cover)
+    assert not np.array_equal(stego, cover)
+
+
 def test_augmentation_treats_cover_and_stego_of_a_pair_identically():
     cover = torch.arange(8 * 16, dtype=torch.float32).reshape(8, 1, 4, 4)
     a, b = augment(cover, cover + 1000, torch.Generator().manual_seed(0))
@@ -61,3 +80,14 @@ def test_training_runs_end_to_end_and_resumes(tmp_path):
     first = main(args + ["--epochs", "1"])
     assert 0 <= first["p_e"] <= 0.5 and 0 <= first["auc"] <= 1
     assert main(args + ["--epochs", "2"])["epochs_done"] == 2
+
+
+def test_parallel_workers_can_read_the_same_zip(tmp_path):
+    import zipfile
+    source = fake_boss(tmp_path / "boss", 200)
+    archive = str(tmp_path / "BOSSbase.zip")
+    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as z:
+        for i in range(1, 201):
+            z.write(os.path.join(source, f"{i}.pgm"), f"{i}.pgm")
+    cover, _ = prepare(archive, str(tmp_path / "cache"), 0.4, 64, workers=4)
+    assert cover.shape == (200, 64, 64)
