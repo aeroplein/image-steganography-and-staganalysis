@@ -1,0 +1,9 @@
+conseal==2026.11
+numpy==2.2.6
+scipy==1.18.1
+numba==0.68.1
+scikit-learn==1.10.0
+joblib==1.6.0
+pillow==13.0.0
+opencv-python-headless==5.1.0.95
+pytest==9.2.0
