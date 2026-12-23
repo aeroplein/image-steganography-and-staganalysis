@@ -170,7 +170,7 @@ WS and Sample Pairs do not apply.
 | Step | Expected effect | Needs |
 |---|---|---|
 | Train on a large standard set (BOSSbase 1.01, 10,000 images) | The main gain for HUGO | The data |
-| Use a CNN built for steganalysis (SRNet, Yedroudj-Net, GBRAS-Net) | Better than hand-made features | The data and a GPU |
+| Use a CNN built for steganalysis (SRNet, script in [`gpu/`](gpu/README.md)) | Better than hand-made features | The data and a GPU |
 | Pretrain or fine-tune from a steganalysis model | Helps training converge | Published weights |
 
 For scale: the [GBRAS-Net repository](https://github.com/BioAITeam/Steganalysis)

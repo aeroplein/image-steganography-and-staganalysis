@@ -1,0 +1,6 @@
+conseal==2026.11
+numpy
+pillow
+scikit-learn
+pytest
+# torch: install the CUDA build from https://pytorch.org/get-started/locally/
