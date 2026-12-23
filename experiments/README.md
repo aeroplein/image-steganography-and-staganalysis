@@ -22,3 +22,45 @@ pip install -r experiments/requirements.txt
 python -m pytest experiments/tests
 python experiments/run.py   # writes experiments/results/results.csv
 ```
+
+## Results
+
+AUC, best of the two classifiers per feature set (chosen after seeing the
+results, so slightly optimistic). Every row is in `results/results.csv`.
+
+| Embedding | bpp | Pixels changed | SPAM-686 | Repo 364-D |
+|---|---|---|---|---|
+| LSB | 0.1 | 5.0% | 0.57 | 0.58 |
+| LSB | 0.2 | 10.0% | 0.59 | 0.68 |
+| LSB | 0.4 | 20.0% | 0.65 | 0.81 |
+| HUGO | 0.1 | 1.5% | 0.50 | 0.51 |
+| HUGO | 0.2 | 3.4% | 0.51 | 0.52 |
+| HUGO | 0.4 | 7.8% | 0.51 | 0.53 |
+| Positive control (LSB) | 1.0 | 50% | 0.88 | 0.99 |
+| Negative control | 0.4 | – | 0.50 | 0.50 |
+
+## What this supports
+
+- **HUGO is essentially not detected here** (AUC 0.50–0.53). Do not claim
+  HUGO detection on the basis of this project.
+- **LSB replacement is only partly detected**, and mainly at 0.4 bpp
+  (best AUC 0.81, P_E 0.28).
+- The controls behave as expected, so the pipeline finds a strong signal and
+  does not invent one.
+- The existing 364-D features do better than SPAM-686 on LSB. This experiment
+  does not show which of its feature groups is responsible.
+
+## Limitations
+
+- 470 tiles from only 77 source images of very mixed content. Tiling adds
+  samples, not variety. The weak HUGO result may partly be due to this small
+  set; it was not tested on a larger one.
+- Sources with more tiles weigh more (a 1024×1024 image gives 16 tiles).
+- Color sources were converted to grayscale, which is itself a processing step.
+- Images are grouped by file name; related pictures under different names
+  could still fall in different folds.
+- Classifier settings were not tuned. P_E uses a fixed 0.5 threshold.
+- The bootstrap interval covers the choice of source images, not retraining
+  variability.
+- The Streamlit app does not use this code or these results. It still has its
+  own embedding methods and model.
