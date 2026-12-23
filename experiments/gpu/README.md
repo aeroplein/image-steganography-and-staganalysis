@@ -30,6 +30,7 @@ from the last finished epoch. Delete `boss_work/` when you are done.
 | `--batch-pairs 8` | the GPU runs out of memory (default 16 pairs = 32 images) |
 | `--epochs 300` | train longer (default 200; give the same value when resuming) |
 | `--boss-dir PATH` | you already have the `.pgm` files |
+| `--workers 2` | `WinError 1455` or another out-of-memory error while embedding (default 4) |
 | `--alpha 0.2 --init experiments/gpu/boss_work/run_0.4_256/best.pt` | lower payload, starting from the 0.4 model |
 
 **If `val_auc` stays near 0.50 after about 30 epochs**, the network has not found

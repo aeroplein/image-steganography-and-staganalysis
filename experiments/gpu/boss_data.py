@@ -80,9 +80,12 @@ def prepare(source, cache, alpha, size=256, workers=None):
                 raise FileNotFoundError(f"no .pgm images in {source}")
         print(f"embedding HUGO {alpha} bpp into {len(items)} images ...", flush=True)
         jobs = [(source, item, alpha, size, i + 1) for i, item in enumerate(items)]
+        # filled as results arrive, so the images are not held in memory twice
+        cover = np.empty((len(items), size, size), dtype=np.uint8)
+        stego = np.empty_like(cover)
         with ProcessPoolExecutor(max_workers=workers) as pool:
-            pairs = list(pool.map(_one, jobs, chunksize=16))
-        cover, stego = (np.stack(side) for side in zip(*pairs))
+            for i, pair in enumerate(pool.map(_one, jobs, chunksize=16)):
+                cover[i], stego[i] = pair
         np.savez(name + ".part.npz", cover=cover, stego=stego)
         os.replace(name + ".part.npz", name)
     data = np.load(name)

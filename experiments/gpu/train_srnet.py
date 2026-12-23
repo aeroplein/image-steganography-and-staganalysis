@@ -6,18 +6,19 @@ import sys
 import time
 
 import numpy as np
-import torch
-from sklearn.metrics import roc_auc_score
-from torch import nn
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from boss_data import cached_covers, download, prepare, split
-from srnet import SRNet
+
+# torch is imported inside the functions: on Windows every embedding worker
+# re-runs this file, and loading the CUDA libraries in each one runs out of memory.
 
 
 def augment(cover, stego, generator):
     """Random flip and quarter turns, the same for both images of each pair."""
+    import torch
+
     both = torch.stack([cover, stego])  # (2, batch, 1, h, w)
     out = both.clone()
     for i in range(cover.shape[0]):
@@ -39,17 +40,22 @@ def p_error(clean, stego):
 
 
 def batch(array, index, device):
+    import torch
+
     return torch.from_numpy(array[index]).unsqueeze(1).to(device).float()
 
 
-@torch.no_grad()
 def evaluate(model, cover, stego, index, size, device):
+    import torch
+    from sklearn.metrics import roc_auc_score
+
     model.eval()
     scores = []
-    for array in (cover, stego):
-        out = [torch.softmax(model(batch(array, index[i:i + size], device)), 1)[:, 1]
-               for i in range(0, len(index), size)]
-        scores.append(torch.cat(out).float().cpu().numpy())
+    with torch.no_grad():
+        for array in (cover, stego):
+            out = [torch.softmax(model(batch(array, index[i:i + size], device)), 1)[:, 1]
+                   for i in range(0, len(index), size)]
+            scores.append(torch.cat(out).float().cpu().numpy())
     clean, marked = scores
     labels = np.repeat([0, 1], len(index))
     return {"auc": float(roc_auc_score(labels, np.concatenate(scores))),
@@ -58,6 +64,11 @@ def evaluate(model, cover, stego, index, size, device):
 
 
 def main(argv=None):
+    import torch
+    from torch import nn
+
+    from srnet import SRNet
+
     p = argparse.ArgumentParser()
     p.add_argument("--work", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "boss_work"),
                    help="data, cache and checkpoints")
@@ -68,7 +79,8 @@ def main(argv=None):
     p.add_argument("--batch-pairs", type=int, default=16, help="lower it if the GPU runs out of memory")
     p.add_argument("--lr", type=float, default=1e-3)
     p.add_argument("--init", help="start from the weights of another run's best.pt")
-    p.add_argument("--workers", type=int, default=None, help="processes for embedding")
+    p.add_argument("--workers", type=int, default=min(4, os.cpu_count() or 1),
+                   help="processes for embedding (each one needs memory)")
     p.add_argument("--device", default="cuda", choices=["cuda", "mps", "cpu"])
     args = p.parse_args(argv)
 

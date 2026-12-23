@@ -1,4 +1,5 @@
 import os
+import subprocess
 import sys
 
 import numpy as np
@@ -91,3 +92,15 @@ def test_parallel_workers_can_read_the_same_zip(tmp_path):
             z.write(os.path.join(source, f"{i}.pgm"), f"{i}.pgm")
     cover, _ = prepare(archive, str(tmp_path / "cache"), 0.4, 64, workers=4)
     assert cover.shape == (200, 64, 64)
+
+
+def test_embedding_workers_do_not_load_torch():
+    # Windows starts each worker by re-running the main script like this; torch
+    # there means one copy of the CUDA libraries per CPU core (WinError 1455).
+    script = os.path.join(os.path.dirname(os.path.abspath(__file__)), "train_srnet.py")
+    code = ("import runpy, sys\n"
+            f"runpy.run_path({script!r}, run_name='__mp_main__')\n"
+            "import boss_data\n"
+            "print('torch' in sys.modules)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
+    assert out.stdout.strip() == "False"
