@@ -64,3 +64,32 @@ results, so slightly optimistic). Every row is in `results/results.csv`.
   variability.
 - The Streamlit app does not use this code or these results. It still has its
   own embedding methods and model.
+
+## LSB: detectors built for the job
+
+The classifiers above learn from general-purpose features. Weighted Stego (WS)
+and Sample Pairs measure the asymmetry that LSB replacement itself leaves, need
+no training, and do far better. An image is called stego when the estimated
+payload exceeds 0.05 bpp (`python experiments/run_lsb.py`).
+
+WS on the 77 full images:
+
+| bpp | AUC | Stego detected | Clean wrongly flagged |
+|---|---|---|---|
+| 0.05 | 0.83 | 45% | 9% |
+| 0.1 | 0.89 | 88% | 9% |
+| 0.2 | 0.94 | 96% | 9% |
+| 0.4 | 0.97 | 97% | 9% |
+| 1.0 | 1.00 | 100% | 9% |
+
+It is not perfect: a few clean, heavily textured images look like they carry a
+payload. These results apply to LSB replacement only, not to HUGO or other
++-1 embedding.
+
+## HUGO: also tried with SRM
+
+SRM features (34,671-D, `sealwatch` 2026.6) with its FLD ensemble (50 base
+learners, subspace 600), same tiles and source-grouped 5-fold split, one run:
+AUC 0.54 at 0.4 bpp and 0.60 at 1.0 bpp. So the stronger standard method does
+not detect HUGO on this data either. The likely reason is the small, very mixed
+training set; that has not been tested on a larger one.
