@@ -14,7 +14,7 @@ sys.path.insert(0, HERE)
 
 from data import load_tiles
 from embed import embed_lsb
-from lsb_detectors import sample_pairs, weighted_stego
+from lsb_detectors import sample_pairs, sequential_weighted_stego, weighted_stego
 
 COVERS = os.path.join(HERE, "..", "dataset", "Balanced_Dataset", "Clean_Images")
 THRESHOLD = 0.05  # "stego" when the estimated payload exceeds this; fixed, not tuned
@@ -42,6 +42,33 @@ def main():
                 print(rows[-1])
     os.makedirs(os.path.join(HERE, "results"), exist_ok=True)
     with open(os.path.join(HERE, "results", "lsb_detectors.csv"), "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=rows[0].keys())
+        writer.writeheader()
+        writer.writerows(rows)
+    sequential(full)
+
+
+def sequential(images):
+    """Messages written pixel after pixel, as the app does: both WS variants."""
+    rows = []
+    detectors = (sequential_weighted_stego, weighted_stego)
+    clean = {d: [d(i) for i in images] for d in detectors}
+    for length in (100, 500, 1000, 4000, 16000, 64000):
+        stego = []
+        for n, image in enumerate(images):
+            pixels = image.ravel().copy()
+            bits = np.random.default_rng(n).integers(
+                0, 2, min(length, pixels.size), dtype=np.uint8)
+            pixels[:len(bits)] = (pixels[:len(bits)] & 0xFE) | bits
+            stego.append(pixels.reshape(image.shape))
+        row = {"message_pixels": length, "n": len(images)}
+        for d in detectors:
+            scores = clean[d] + [d(i) for i in stego]
+            row[f"auc_{d.__name__}"] = round(
+                roc_auc_score(np.repeat([0, 1], len(images)), scores), 4)
+        rows.append(row)
+        print(row)
+    with open(os.path.join(HERE, "results", "lsb_sequential.csv"), "w", newline="") as f:
         writer = csv.DictWriter(f, fieldnames=rows[0].keys())
         writer.writeheader()
         writer.writerows(rows)
